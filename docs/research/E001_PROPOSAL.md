@@ -81,7 +81,7 @@
 ### 3.2 Non-implications E001 must test
 1. **A predicate true at derivation is not sufficient later.** Example: phantom insert of a cheaper supplier against "A is cheapest" (PA §5.2).
 2. **Observation preservation is not truth.** Replay equality shows the source did not change for those queries. It shows nothing about whether the source, or f, was correct.
-3. **Version equality is sufficient for staleness under complete observation but is not necessary.** It over-fires on immaterial changes (Tether's version trigger, PA §2.1).
+3. **Version equality is a conservative freshness check only under explicit completeness and version semantics.** Those semantics are: every input of c is observed and versioned, versions change on every content change, and justified scope (§7, predicate domain) is covered. Under them, equal versions imply unchanged inputs and hence unchanged c for deterministic f. Without them, equality guarantees nothing; for example, a phantom insert outside the versioned key set leaves every observed version equal. **Version inequality is not proof of staleness**: an immaterial change bumps the version while c still holds, which is why version checks over-fire (Tether's version trigger, PA §2.1).
 4. **Reachable ≠ material** (S4).
 5. **Validation is not atomic with use** (§4).
 6. **Lossy canonicalization is a materiality claim, not replay.** Dropping columns, tolerating float differences or ignoring order where f is order-sensitive is sound only with a *sufficient-invariance argument*: f(r) = f(canon(r)) for every r reachable under the assumptions. Without such an argument it is S2 at best (§5, C-policies).

@@ -1,10 +1,10 @@
 # E001a frozen workload and parameter manifest (declarative data only; no implementation).
 # Companion to docs/research/E001A_PROTOCOL.md (v2). If the two disagree, this file's numbers
 # win and the disagreement is an erratum to fix before freeze (protocol Appendix B).
-# Status: DRAFT v3 for director review (PROT-01, issue #5; responds to reviews 6100186954 and 6101323225).
+# Status: DRAFT v3 for director review (PROT-01, issue #5; responds to reviews 6100186954, 6101323225 and 6101756734).
 # All costs are MODELLED units, not measurements.
 
-manifest_version: "e001a-draft-3"
+manifest_version: "e001a-draft-4"
 protocol: "docs/research/E001A_PROTOCOL.md"
 depends_on:
   research_pr: "https://github.com/purushpsm147/EpistemicDB/pull/4"
@@ -151,7 +151,7 @@ latency_ms:
   decode_per_output_token: 20
 
 templates:
-  # v3: existential values are booleans; witnesses are unscored metadata. Identity-valued templates validate exact deterministic selection.
+  # v3/v4: existential values are booleans; witnesses are unscored INTERNAL metadata, omitted from the served payload. Identity-valued templates validate exact deterministic selection.
   # f, O and D(c) are defined over the FULL world state (requester-independent).
   T1_EXIST_POINT:     {value: bool, allowed: [S_rel.suppliers], broad: [S_rel.suppliers, S_rel.invoices], f_columns: [id, category, eligible], c1_true: point, c1_false: point, expiry: inf}
   T2_EXIST_ANY:       {value: bool, witness: metadata_unscored, allowed: [S_rel.suppliers], broad: [S_rel.suppliers, S_rel.invoices], f_columns: [id, category, eligible], c1_true: witness_point_else_indexed_probe, c1_false: indexed_probe, expiry: inf}
@@ -172,8 +172,16 @@ authorization:
   restricted_cp: not_generated
 
 reuse_validity:
-  all_reuse_policies_check_expiry: true   # B1 B1a B2 B3 B4L B5 B6 C1 C1i C2 C3
+  all_reuse_policies_check_expiry: true   # B1 B1a B2 B3 B4L B5 B6 C1 C1i C2 C3; no exceptions (C2 included)
   replay_match_alone_sufficient: false
+  expiry_boundary: {reuse: "t_serve < e", fresh: "t_serve <= e_fresh"}
+  served_payload: scored_value_only
+  api_recheck_T3_true_T9:
+    C1: {action: recall_witness_once_at_serve, cost_qcu: 50, status: proof_conditional}
+    B3_B4L_C1i: {action: replay_all_api_calls_in_O_last_is_witness_at_serve, cost_qcu_per_call: 50, status: proof_conditional}
+    B5_B6: {action: recompute_unversioned_api, status: proof_conditional}
+    B1_B1a_B2_C2_C3: {action: none_expiry_only, status: empirical_only_for_T3_T9}
+  t3_fresh_positive: only_final_witness_call_proof_bearing
 
 receipt_fields:
   B3: all_O_results
@@ -182,12 +190,12 @@ receipt_fields:
   B5: [row_versions, counter_values]
   B6: [row_versions, counter_values, derived_from_edges]
   C1: [value, witness_ids, counter_values, expiry_tick]
-  C2: [value, witness_ids]
-  C3: [value, witness_ids, all_O_results_canonical]
+  C2: [value, witness_ids, expiry_tick]
+  C3: [value, witness_ids, all_O_results_canonical, expiry_tick]
 
 events:
   generators:
-    g_targeted_material: {always_material: true, kinds: [raise_min_above_second, insert_cheaper_eligible, mark_unpaid_due_before_now, delete_path_edge, flip_witness_eligible, flip_certification]}
+    g_targeted: {materiality: oracle_labelled_never_assumed, kinds: [raise_min_above_second, insert_cheaper_eligible, mark_unpaid_due_before_now, delete_path_edge, flip_witness_eligible, flip_certification]}
     g_fcol_random: {kinds: [insert, delete, f_column_update], scope: active_item_domains, materiality: oracle_labelled}
     g_nonf_random: {kinds: [notes_update, rating_update], materiality: never}
   r_nonf_equals: r_f
@@ -196,7 +204,7 @@ calibration:
   split: dev
   worlds: 20
   steps:
-    - {bisect: r_mat, target: p_material, tolerance: 0.20, max_iter: 12}
+    - {bisect: r_mat, target: p_material, counts: oracle_labelled_material_only, tolerance: 0.20, max_iter: 12}
     - {bisect: r_f, target: p_immaterial, tolerance: 0.20, max_iter: 12}
   round_sig_digits: 3
   write_to: calibrated_rates
@@ -318,7 +326,14 @@ analysis:
   bootstrap: {type: paired_world, resamples: 10000, interval: percentile}
   h2: {A: {cell: P03, ratio_lower_min: 0.5}, B: {cell: P05, ratio_upper_max: 0.10}, C_pairs: [[P03, P01], [P06, P05]], level: 0.95}
   h3d: {comparator: fixed_dev_winner_in_P10c_used_in_both, erosion: "1 - saving(P10)/saving(P10c)", if_control_saving_le_0: undefined_report_absolute_difference}
-  s2_family: {candidate: preselect_one_of_C2_C3_on_dev, comparator: fixed_dev_best_s2_passing_baseline, substitution: none, multiplicity: {method: bonferroni, family_size: 8}}
+  s2_family:
+    dev_selection: {is_certification: false, min_evidence_worlds_of_20: 17, failing_evidence_worlds: 0, fresh_error_worlds: 0, unauthorized: 0, matched_utility_vs: B0f}
+    candidate: preselect_one_of_C2_C3_s2_selectable_lowest_dev_cpca
+    comparator: fixed_s2_selectable_baseline_lowest_dev_cpca
+    none_selectable: cell_not_evaluated_for_K2
+    heldout_screen: unchanged
+    substitution: none
+    multiplicity: {method: bonferroni, family_size: 8}
   sample_size: fixed
 
 decision_rules:
@@ -367,8 +382,12 @@ budget:
   cpu_hours_total_max: 24
   reserve_hours: 0.5      # one re-run of a failed development stage only
   projection_rule: "after A, project each stage separately (policy and oracle per-eval cost); B/C/DE over cap -> stop and ask director; F over cap -> cut points (>=100) else drop F; a stage hitting its cap halts with partial artifacts labelled incomplete; no borrowing"
-  oracle: {memoized_per: [item, tick], evaluators: 2, distinct_pairs_per_world_bound: "min(R*policies*2*2, K*T) = min(60000, 400000)"}
-  evaluations_worst_case: {A: 2900, B_oracle: 13440000, C: 8120000, D: 12600000, E_oracle: 100800000, F_policy: 34800000, F_oracle: 278400000}
+  oracle:
+    memoized_per_item_tick: [value, domain, R_K_partitions]
+    authorization: per_request_attempt_and_principal_never_cached_across_principals
+    evaluators: 2
+    distinct_pairs_per_world_bound: "min(R*policies*2*2, K*T)"
+  evaluations_worst_case: {A: 2900, B_oracle: 13440000, C_policy: 8120000, C_oracle: 64960000, D: 12600000, E_oracle: 100800000, F_policy: 34800000, F_oracle: 278400000, auth_checks_total: 222000000}
   network_calls: 0
   llm_calls: 0
   spend_usd: 0

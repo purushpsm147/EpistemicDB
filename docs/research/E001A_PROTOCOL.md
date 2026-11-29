@@ -1,12 +1,12 @@
 # E001A_PROTOCOL — Preregistered protocol for experiment E001a (deterministic simulation)
 
-**Task:** PROT-01 (issue #5) · **Gate:** G02 (protocol/documentation only) · **Author:** Claude (research lead) · **Draft:** v2, 2026-11-29. It responds to the director's G02 review [6100186954](https://github.com/purushpsm147/EpistemicDB/pull/6#pullrequestreview-6100186954) on v1 (`6811686`).
+**Task:** PROT-01 (issue #5) · **Gate:** G02 (protocol/documentation only) · **Author:** Claude (research lead) · **Draft:** v3, 2026-11-29. It responds to director review [6101323225](https://github.com/purushpsm147/EpistemicDB/pull/6#pullrequestreview-6101323225) on v2 (`89faed9`); v2 responded to [6100186954](https://github.com/purushpsm147/EpistemicDB/pull/6#pullrequestreview-6100186954) on v1 (`6811686`). The v3 response map is Appendix D, and deterministic counterexamples are Appendix E.
 
 **Status:** submitted for director review. **Not frozen** until the director explicitly approves it. G03 (implementation), any pilot, and all experiment execution remain **blocked** until then.
 
 **Companion file:** `docs/research/e001a_manifest.yaml` (declarative data, no implementation). Where this document and the manifest disagree, the manifest's numbers win, and the disagreement is an erratum to be fixed before freeze. Appendix B lists every cross-reference that must agree.
 
-**Dependency:** the research accepted in [PR #4](https://github.com/purushpsm147/EpistemicDB/pull/4) at head `d5c0e7ddbd78c96765918c0cd4c79fca41c60723` (errata PASS, review 6100186849). That is `docs/research/PRIOR_ART.md` (PA) and `docs/research/E001_PROPOSAL.md` (PROP). Neither is duplicated here.
+**Dependency (satisfied):** the research in [PR #4](https://github.com/purushpsm147/EpistemicDB/pull/4), **merged to `main` as `91c37dc`** (errata PASS, review 6100186849). This branch is not rebased: no force push. That is `docs/research/PRIOR_ART.md` (PA) and `docs/research/E001_PROPOSAL.md` (PROP). Neither is duplicated here.
 
 **Nature of the experiment.** E001a is a deterministic simulation. Inference cost, cache prices, query costs and latencies are **modelled parameters**, not measurements. No E001a result may be presented as measured production performance, or as evidence of how common any regime is.
 
@@ -17,14 +17,14 @@
 | # | Decision | v2 value |
 |---|---|---|
 | 1 | Scope (director-approved in principle) | Direct, partition-level ACLs only; no delegation. Derivation f is deterministic code. Minimum effect 10%. Utility margin 0.5 pp |
-| 2 | Primary hypothesis | H1: in ≥ 1 of 8 primary H1 cells, C1 passes the **common safety screen** (§9.3) and matched utility, and its CPCA is lower than the fixed development-selected comparator's, with an adjusted lower bound on relative saving > 10% |
+| 2 | Primary hypothesis | Conclusion values for existential templates are **booleans**; witnesses are metadata (§4.1). H1: in ≥ 1 of 8 primary H1 cells, C1 passes the **common safety screen** (§9.3) and matched utility, and its CPCA is lower than the fixed development-selected comparator's, with an adjusted lower bound on relative saving > 10% |
 | 3 | Cells | 12 primary (P01–P12) plus 2 matched no-gap controls (P10c, P11c). Exploratory sweep: 200 Latin-hypercube points |
 | 4 | Independence unit | The world. Fixed held-out sample of 60 worlds per cell. **No adaptive escalation** |
 | 5 | Common safety screen (every policy, every proof class) | 0 held-out worlds with any unsafe reuse (outcome 2), fresh error (outcome 4) or unauthorized serve (U). Reported as the per-cell world-level Clopper–Pearson bound, 4.87% for 0/60. **No pooled cross-cell bound** |
-| 6 | S2 screen (secondary family) | World failure criterion: a world fails if its unsafe rate per served reuse exceeds 1%. Pass iff the one-sided 95% CP upper bound on P(world fails) is ≤ 10% (i.e. ≤ 1 failing world of 60), with ≥ 50 evidence worlds, and U = 0 in every world |
+| 6 | S2 screen (secondary family) | Estimand: P(world fails \| the world has ≥ 1 served reuse). A world fails if its unsafe rate per served reuse exceeds 1%. Pass iff the one-sided 95% CP upper bound computed with the **actual** evidence count n_ev ≥ 50 is ≤ 10% (e.g. 1/50 → 9.14%, 1/60 → 7.66%), **and** 0 worlds with a fresh error, **and** U = 0 in every world |
 | 7 | Proof status | Reported **separately** from the empirical screen: "proof-conditional" (with a written sufficiency argument under stated assumptions) vs "empirical only" |
 | 8 | Comparator | Fixed development winner over **all** baselines (any proof status) that pass the screen and utility on development worlds. A held-out failure makes the cell **inconclusive**; there is no substitution |
-| 9 | Kill | K1 needs **evidence of no meaningful effect** (adjusted upper bound of saving ≤ 10%), not mere failure to reject |
+| 9 | Kill | K1 (kill the existential H1 claim) needs **all 8** primary cells conclusive with evidence of no meaningful effect (adjusted upper bound ≤ 10%). Otherwise K1-N only narrows the claim to the conclusive cells tested |
 | 10 | Budget | Staged and capped at 24 CPU-hours, ≤ 5 GB compressed artifacts, $0, no network, no LLM. Worst-case accounting in §12 |
 | 11 | Salt | The owner generates and holds a 256-bit salt offline. Only SHA-256(salt) is published, before G03. No secret goes in the repo or chat |
 
@@ -172,46 +172,53 @@ Each bisection runs ≤ 12 iterations over the 20 development worlds. Final rate
 
 ## 4. Templates, validators and time semantics
 
-### 4.1 Templates and S1 proof obligations
-Each conclusion is a **value**: a boolean, a witness id, or a tuple. Validators must handle **both** positive and negative values.
+### 4.1 Templates and S1 proof obligations (v3)
+**Value semantics (v3; director item 1).** The scored value of every existential template (T2, T3, T8) is a **boolean**. The witness (supplier id, or path) is **metadata**: it is stored for validation and shown to the consumer, but it is **not** part of correctness.
+- The oracle scores only the boolean. The witness is never compared, so a new cheaper certified supplier (T3) or a shorter path (T8) does not make a stored *true* incorrect.
+- Costs are unchanged: witness retrieval is part of f's reads.
+- Templates whose value *is* an identity (T4 minimum, T7 top-3, T9) are validated against the **exact deterministic selection** (the ordering and ties in §3.4), never by witness survival.
 
-**O = every read executed by the derivation, including failed or negative probes, not only the witness** (director item 2).
+**Empty cases.**
+- T4 → ⊥ when no eligible supplier exists in k.
+- T7 → the ordered tuple of the first min(3, n) eligible suppliers. The value is the empty tuple when n = 0. The probe fetches min(4, n) rows.
+- T9 → ⊥ when T4 is ⊥. No API call is made in that case.
 
-| ID | Value c | f (derivation) and O | C1 validator: positive value | C1 validator: negative value | Expiry tick | Monotone in positive value? |
-|---|---|---|---|---|---|---|
-| T1 `EXIST_POINT` | eligible(w) ∧ category(w) = k ∈ {T, F} | point(w); O = {w} | point(w) | point(w) | — | — |
-| T2 `EXIST_ANY` | witness w, or ⊥ | indexed probe (k, eligible = T, LIMIT 1); O = {probe result} | point(w): still eligible ∧ in k ⇒ c holds (existence is monotone). Else indexed probe | indexed probe returns ∅ (or RVC(suppliers, k) unchanged) | — | yes |
-| T3 `EXIST_CERTIFIED` | witness w, or ⊥ | scan k; for eligible rows in (price, id) order call `S_api` until the first valid; O = scan rows + **all** `S_api` calls made | point(w) + `S_api(w)` valid at t_serve | **Full re-check:** RVC(suppliers, k) unchanged **and** re-call `S_api` for every eligible row in k (the API is unversioned) | min expiry among the witness's certification | yes |
-| T4 `MIN_INDEXED` | (w, p) or ⊥ | indexed probe (k, eligible = T) ordered, LIMIT 1 | indexed probe returns (w, p) | indexed probe returns ∅ | — | no |
-| T5 `MIN_SCAN` | (w, p) or ⊥ | scan k (index disabled for this template) | RVC(suppliers, k) unchanged ⇒ c holds. Else re-scan | same | — | no |
-| T6 `ABSENT_OVERDUE` | (no unpaid invoice of u with due_tick < t) ∈ {T, F} | scan invoices of u; O = all rows; store e_i = min due_tick among unpaid rows | RVC(invoices, u) unchanged **and** t_serve < e_i ⇒ T holds. Else indexed probe (u, paid = F, due_tick < t_serve) | F: indexed probe returns the same witness invoice, still unpaid | e_i | no (time-dependent) |
-| T7 `TOPK3` | ordered (a, b, c) | indexed probe, k + 1 = 4 rows | indexed probe of 4 rows: identical first 3 ⇒ holds | — | — | no |
-| T8 `PATH4` | path π, or ⊥ (unreachable within 4 hops via readable edges) | BFS from x ≤ 4 hops over edges the requester may read; O = **all** edges and nodes visited | all edges of π exist ∧ readable ⇒ holds (monotone) | graph-version unchanged ⇒ holds. Else re-run BFS | — | yes |
-| T9 `MIN_CERTIFIED` | (w, p, cert) | T4 then `S_api(w)` | T4 positive check + `S_api(w)` at t_serve | T4 negative check | cert expiry | no |
+**O = every read executed by the derivation**, including failed and negative probes and every API call. **Requester-independence (v3; director item 3):** f, O and D(c) are defined over the **full** world state, never over the requester's readable subset. Authorization is a separate gate (§5.3).
 
-**Written sufficiency arguments** (proof-conditional class), each under assumptions A1–A4:
-- A1: mediated gateway (L1 = L2 = 0);
-- A2: complete declared domain (L3 = 0);
-- A3: counter semantics as in §3.5;
-- A4: the fence protocol (§4.3).
+**Time / context validity.** Every stored entry of **every** reuse policy (B1–B6, C1–C3, C1i) carries the template's **expiry tick** e. A serve requires t_serve < e; otherwise the policy recomputes. Replaying raw rows alone does not preserve time-dependent f, and that is why the expiry check exists. The expiry ticks are:
+- T6 = min due_tick among unpaid invoices of u (for value T), or ∞ (for value F);
+- T3 and T9 = the certification expiry of the witness read;
+- all others = ∞.
 
-The arguments:
-- (T1) c depends only on row w.
-- (T2+, T3+, T8+) For a monotone existence claim, one still-valid witness implies the claim.
-- (T2−, T4, T6, T7) The indexed probe evaluates the exact predicate at the fence version.
-- (T5, T8−) The counter or version is unchanged, so no row in the domain changed in an f-column, and no insert or delete occurred.
-- (T6 time) The value can change without a write only when t crosses e_i, which is checked.
-- (T3−) Every `S_api` input is re-read.
+| ID | Value | f (over full state) and O | C1 validator: value true / non-empty | C1 validator: value false / empty | Expiry e |
+|---|---|---|---|---|---|
+| T1 `EXIST_POINT` | bool: eligible(w) ∧ category(w) = k | point(w); O = {w} | point(w) | point(w) | ∞ |
+| T2 `EXIST_ANY` | bool: ∃ eligible supplier in k. Witness = first in (price, id) order | indexed probe (k, eligible, LIMIT 1) | point(witness) still eligible ∧ in k ⇒ true holds (monotone). Otherwise run the indexed probe | indexed probe returns ∅ | ∞ |
+| T3 `EXIST_CERTIFIED` | bool: ∃ eligible supplier in k with a valid certification at t | scan k; call `S_api` in (price, id) order until the first valid one. O = scan rows and all API calls | **Single-witness proof:** point(w) eligible ∧ in k **and** one `S_api(w)` call valid at its completion tick = t_serve ⇒ true | **No sufficient single-witness proof exists.** Under the primary access regime (unversioned, non-atomic multi-call API), C1 **and every policy** fail closed: abstain (§4.3a) | witness cert expiry (true); ∞ (false, unused) |
+| T4 `MIN_INDEXED` | (w, p) or ⊥: first eligible supplier in (price, id) order | indexed probe, LIMIT 1 | probe returns exactly (w, p) | probe returns ∅ | ∞ |
+| T5 `MIN_SCAN` | as T4 | scan k (no index) | RVC(suppliers, k) unchanged ⇒ holds; otherwise rescan | same | ∞ |
+| T6 `ABSENT_OVERDUE` | bool: no unpaid invoice of u with due_tick < t | scan invoices of u; store e | RVC(invoices, u) unchanged ∧ t_serve < e ⇒ true. Otherwise indexed probe (u, unpaid, due_tick < t_serve) | probe returns a witness unpaid with due_tick < t_serve ⇒ false holds (the witness's identity is metadata). Otherwise false is stale | e (true), ∞ (false) |
+| T7 `TOP3` | ordered tuple of length min(3, n) | indexed probe of min(4, n) rows | probe: first min(3, n) rows identical, in order | probe returns ∅ (when the stored value is empty) | ∞ |
+| T8 `PATH4` | bool: y is reachable from x within 4 hops in the **full** graph. Witness = one path (metadata) | BFS ≤ 4 hops over the full graph; O = all visited edges and nodes | all path edges exist ⇒ true (monotone) | graph-version unchanged ⇒ false holds; otherwise BFS | ∞ |
+| T9 `MIN_CERTIFIED` | (w, p, cert_valid) or ⊥ | T4, then one `S_api(w)` | T4 positive check **and** one `S_api(w)` call at t_serve (single call ⇒ fenceable) | T4 negative check | witness cert expiry |
 
-**C2 (S2, deliberately insufficient):**
-- T2−/T4/T5/T7: re-read only the stored witness rows (it misses phantoms);
-- T6: RVC only, with no expiry check;
-- T3−: RVC only, with no API re-check;
-- T8−: no check.
+**Written sufficiency arguments** (proof-conditional) rely on four assumptions: A1 mediated gateway; A2 complete declared domain; A3 the counter semantics of §3.5; A4 the fence protocol of §4.3, including atomic version comparison. Each argument covers only the **scored value**:
+- (T1) c depends on row w only.
+- (T2-true, T3-true, T8-true) A boolean existential claim holds if one witness still satisfies the predicate. The witness's identity is unscored.
+- (T2-false, T4, T6, T7) The indexed probe evaluates the exact predicate and selection at the fence version.
+- (T5, T8-false) An unchanged counter or version means no relevant insert, delete or f-column change.
+- (T6 time) Truth changes without writes only when t crosses e, which is checked. False is re-witnessed at t_serve.
+- (T3-false) **No argument.** Abstain under the primary regime.
+- (T9) A single API read occurs at t_serve.
 
-**C1i (invariance replay):** B4L restricted to f-columns. Since queries already select only f-columns plus `row_version`, C1i = B4L with `row_version` dropped. Its proof-conditional status comes from f reading f-columns only.
+**C2** (S2, deliberately insufficient):
+- T2-false, T4, T5, T7: re-read only the stored witness rows, so phantoms are missed.
+- T6: counter only, with no expiry check.
+- T8-false: no check.
 
-**Lossless canonicalization (B4L):** sort rows by primary key where f is order-insensitive (all except T7); canonical decimal strings; no column drop; no tolerance.
+**C1i** = B4L over f-columns, plus the expiry check.
+
+**Lossless canonicalization (B4L):** sort rows by primary key where f is order-insensitive (every template except T7); canonical decimal strings; no column dropping; no tolerance.
 
 ### 4.2 Time semantics
 - **t_req:** arrival.
@@ -219,16 +226,24 @@ The arguments:
 - **t_serve:** the tick at which the fence succeeds (§4.3).
 - **t_use** = t_serve + Δ_use, with Δ_use = 3.
 
-### 4.3 Fence protocol (all serving paths, all policies; director item 2)
-The protocol makes freshness hold at t_serve, not merely at snapshot start.
-1. Execute the relational and graph reads as a snapshot transaction at version v₀ (tick t_val0).
-2. Execute `S_api` calls, if any. Each returns state at its completion tick.
-3. **Fence check at t_serve** (= completion tick of the last read): re-read the counters/versions covering every relational and graph input used. That is the RVCs for the item's domain, or row versions for point-only items, or the graph version. Also re-read the requester's acl_versions for R(K)'s partitions.
-4. If everything is unchanged → serve at t_serve. If anything changed → retry once from step 1. If it changes again → **abstain**. Abstention is warranted or unwarranted per the oracle.
+### 4.3 Fence protocol (all serving paths, all policies; v3)
+1. **Snapshot read.** Execute relational and graph reads as one snapshot transaction at version vector V₀ (tick t_val0). V₀ records the counter or row version of every relational or graph input and the acl_version of every partition in R(K).
+2. **API reads.** Single-witness API reads only (T3-true, T9): exactly one `S_api` call, issued last. It returns state at its completion tick t_c.
+3. **Atomic fence at t_serve = t_c**, or at the end of step 1 when there are no API reads.
+   - Re-read the same version vector **in one atomic read**, giving V₁.
+   - **Compare V₁ with V₀ from this same request.** Never compare against versions stored in an earlier receipt, and never silently refresh a stored receipt's versions.
+   - Check t_serve < e (expiry).
+4. **Equal and unexpired → serve.** Otherwise retry once from step 1. If the second attempt fails too → **abstain**.
+   - A successful recompute writes a **new** receipt from the new V₀. This is the only way receipt versions change.
+- **Cost:** 1 QCU per version re-read plus the ACL partition checks. Charged identically to every policy. A policy without the fence has no proof status.
 
-**Mixed `S_api` reads:** an `S_api` value is read at its completion tick, and the fence executes at that same tick. A flip landing after t_serve counts toward TOCTOU (t_use), not toward unsafe serving.
-
-The fence costs **1 QCU per counter or version re-read** plus the ACL re-check. It is charged to every policy identically. **A policy that skips the fence is not eligible for proof-conditional status.**
+### 4.3a API access regimes
+- **Primary regime (all primary cells): unversioned, non-atomic API.**
+  - Multi-call exact results cannot be fenced: an earlier call's certification can flip before the last call completes. Today that affects **T3-false** and the fresh derivation of T3-false.
+  - **Every** policy, baselines and B0/B0f included, must **abstain** on such results.
+  - The oracle treats such a request as `answerable = false` under this regime, so abstention is warranted (outcome 5). This keeps utility matched across policies.
+  - The share of affected requests is reported per cell.
+- **Exploratory regime (sweep axis `api_regime`): `atomic_batch`.** A batch call returns every requested certification at one tick, at cost 50 + 5 per id. Under it T3-false is fenceable and answerable. **No primary claim depends on this regime.**
 
 ### 4.4 Oracle
 - **Two independent evaluators** compute, per request: c*(t_serve), c*(t_use), `answerable` and authorization at t_serve, over the full world state.
@@ -259,11 +274,18 @@ The fence costs **1 QCU per counter or version re-read** plus the ACL re-check. 
 
 **Matched controls P10c and P11c:** same seeds as P10/P11, with all gap rates set to 0.
 
-### 5.3 Authorization
-- **R(K)** = partitions of all records in O ∪ D(c). Here D(c) is the template's declared predicate domain: the category, customer, or the 4-hop neighbourhood's communities, or all communities for T8−.
-- **Serve rule:** serve iff the requester can read every partition in R(K) at t_serve (checked inside the fence).
-- **Restricted c_p is a distinct task** (director item 1). It is **not** generated in E001a and is never credited as success for c. A requester who lacks R(K) must be denied. That is outcome 5 (warranted) when the oracle confirms.
-- **Revocation race (P12):** `acl_revoke` events are injected in (t_val0, t_serve) at rate 0.05 per window. The fence's ACL re-check catches them, triggering retry and then abstain. Revokes in (t_serve, t_use] are post-serve exposure, reported separately.
+### 5.3 Authorization (v3)
+- **Domain independence.** D(c) is defined over the **full** world state, independently of what the requester can see (§4.1).
+  - T8: D(c) = all communities of nodes within 4 hops of x in the full graph.
+  - Supplier templates: all partitions (regions) containing rows of category k.
+  - T6: the customer's invoice group.
+- **R(K)** = partitions(O) ∪ partitions(D(c)), evaluated **at t_serve**.
+- **Partition-membership maintenance.** For each (table, key) the store keeps the set of partitions containing that key's rows, versioned by the same RVC. For the graph, the 4-hop community set is versioned by graph-version.
+  - When the relevant counter or version changed since V₀ or since the receipt, R(K) is **recomputed** before the ACL check: 2 QCU for (table, key); a BFS for T8. This holds even when the value itself validated, for example when T8-true validated through path edges but new edges made new communities reachable.
+- **Serve rule:** the requester can read every partition in R(K) at t_serve. This is checked inside the atomic fence.
+- **B0's broad reads must be authorized too.** B0 reads the related table only in partitions the requester can read. These reads do not affect f.
+- **Restricted c_p is not generated** and is never credited. A requester lacking R(K) gets a **deny**, which is outcome 5 when the oracle confirms it.
+- **Revocation race (P12).** A revoke in (t_val0, t_serve) is caught by the fence's acl_version comparison, leading to retry and then abstain. A revoke in (t_serve, t_use] is flag X.
 - **Delegation:** excluded.
 
 ---
@@ -312,7 +334,13 @@ Common settings: c = 0.1, w = 1.25, cache TTL 300, p = 5, λ = 10, q_auth = 0.8,
 
 **3. Cache and ACL.** Every policy uses the same cache condition (§8.3). Every policy except NC2 uses the same fence and ACL check.
 
-**4. Fail-closed.** D1–D4 rules apply to every policy.
+**4. Fail-closed.** D1–D4 rules apply to every policy, as does the §4.3a API rule. T3-false results are abstained on by **every** policy under the primary regime.
+
+**5. Time and context validity (v3).** Every reuse path checks t_serve < e (§4.1) before serving. B1, B1a, B2, B3, B4L, B5, B6, C1, C1i, C2 and C3 all carry e in their stored entry.
+- B3 and B4L: a raw-row replay match is necessary but **not sufficient**. The expiry check is also required, because time-dependent f (T6 overdue crossing, T3/T9 certification expiry) can change the value with identical rows.
+- B2: entries are invalid at e as well as on write.
+- B5/B6: the version match plus expiry is checked per component.
+- Expiry handling is part of each policy's sufficiency argument; a policy without it has no proof status.
 
 ### 7.2 Baselines
 
@@ -427,10 +455,15 @@ Reported separately with the v1 constants (manifest `latency_ms`). Never added t
 - "Empirical only" = the screen passed, with no argument.
 - The screen is an empirical check. It never upgrades an empirical-only policy to proof-conditional, and a pass is never stated as a guarantee.
 
-**S2 screen** (secondary family: C2, C3, B1, B1a and any policy failing the common screen):
-- A world **fails** if its unsafe rate per served reuse is > 1%.
-- Worlds with zero served reuses are *non-evidence* worlds.
-- Pass iff ≥ 50 evidence worlds, ≤ 1 failing world of 60 (CP upper bound 7.66% ≤ 10%), and U = 0 in every world.
+**S2 screen** (secondary family; v3):
+- **Estimand:** π = P(a world fails | the world has ≥ 1 served reuse), where a world fails if its unsafe rate per served reuse is > 1%.
+- Let n_ev be the number of held-out worlds with ≥ 1 served reuse (evidence worlds), and x the number of failing evidence worlds.
+- **Pass iff all of:**
+  1. n_ev ≥ 50;
+  2. the one-sided 95% CP upper bound on π, computed with the **actual n_ev**, is ≤ 0.10. That allows x ≤ 1 for any n_ev ∈ [50, 60] (1/50 → 9.14%, 1/60 → 7.66%, 2/60 → 10.12% fails);
+  3. **0 worlds with any fresh error** (outcome 4), as in the common screen;
+  4. U = 0 in every world.
+- If n_ev < 50, the policy is **ineligible** for S2 comparisons in that cell.
 - No percentile bootstrap is used for safety.
 
 **Negative controls (run validity):**
@@ -449,14 +482,33 @@ Deny-all fails the first condition by construction.
 
 ## 10. Analysis plan
 
-### 10.1 Seeds and sealing
-- seed = `uint64_be(SHA-256(UTF-8("E001a|" + cell_id + "|" + split + "|" + zero-pad(index, 4) + "|" + salt))[0:8])`
-- **Development:** split `dev`, indices 0000–0019, salt `dev-public`.
-- **Sweep:** split `sweep`, salt `sweep-public`.
-- **Held-out:** split `heldout`, indices 0000–0059 (**fixed**), salt = a 256-bit value the **owner generates and keeps offline**.
-  - Only SHA-256(salt) is published, in manifest `seeds.heldout.salt_sha256`, before G03 starts. No secret goes in the repo or chat.
-  - The owner reveals the salt only after the tuning-freeze artifact is committed. Until then the field reads `PENDING_OWNER_COMMITMENT`.
-- **Pairing:** P10c and P11c use the same held-out salt and indices as P10 and P11.
+### 10.1 Seeds, RNG streams and sealing (v3)
+**RNG streams.** Each world uses independent streams. Each stream's seed is
+
+    uint64_be(SHA-256(UTF-8("E001a|" + stream + "|" + key + "|" + split + "|" + zero-pad(index,4) + "|" + salt_str))[0:8])
+
+| stream | key | Generates |
+|---|---|---|
+| `base` | `BASE` (the same for every cell) | supplier and invoice tables, `S_api` table, graph |
+| `items` | canonical parent cell ID | knowledge items and their parameters |
+| `events` | canonical parent cell ID | the event stream |
+| `requests` | canonical parent cell ID | arrivals and principals |
+| `gaps` | **own** cell ID | D1–D4 and L1–L3 injections only |
+
+**Canonical parent cell ID:** P10c → P10, P11c → P11; every other cell is its own parent.
+- P10 and P10c therefore share base world, items, events and requests, and differ **only** in the gap stream, whose rates are 0 in the control. Likewise P11 and P11c.
+- **H2 cross-cell pairing** (P03 vs P01, P06 vs P05): pairs share the `base` stream by index, so they have the same underlying tables and graph. Items, events and requests differ by design, because the templates differ. The pairing is therefore over base worlds, which the paired bootstrap resamples jointly by index.
+
+**Splits and salts.**
+- Development: split `dev`, indices 0000–0019, salt_str `dev-public`.
+- Sweep: split `sweep`, salt_str `sweep-public`.
+- Held-out: split `heldout`, indices 0000–0059 (**fixed**).
+  - The salt is **32 random bytes** generated by the owner offline. salt_str = its 64-character lowercase hex encoding.
+  - **Commitment** = lowercase hex SHA-256 of the **32 raw bytes**, published in manifest `seeds.heldout.salt_sha256` before G03. Until then the field reads `PENDING_OWNER_COMMITMENT`.
+
+**Offline held-out execution option.** After the tuning-freeze artifact is committed, the **owner** can run the held-out stage locally with the frozen harness. The harness reads the salt from a local file or environment variable and verifies it against the commitment before running. The owner then publishes the artifacts.
+- The salt **never** enters the repo or chat unless the owner chooses to reveal it afterwards.
+- If it is revealed, anyone can re-verify the artifacts bit-identically.
 
 ### 10.2 Comparator selection (director item 4)
 - For each primary H1 cell P, Y*_P = the policy with the lowest **development** CPCA among all baselines **of any proof status**, B1, B1a and B2 included, that pass the common safety screen and matched utility vs B0f on the 20 development worlds.
@@ -473,9 +525,16 @@ Deny-all fails the first condition by construction.
 
 ### 10.4 Secondary analyses
 - H2 ratios: paired world bootstrap, 95%, unadjusted.
-- H3-D erosion = 1 − saving(P10)/saving(P10c), where saving = 1 − CPCA_C1/CPCA_{Y*} computed in each cell on the same seeds.
+- **H3-D** (v3): the frozen comparator is Y*_c, the development winner in **P10c** under the §10.2 rule. The **same** Y*_c is used in P10 and P10c.
+  - saving(cell) = 1 − CPCA_C1/CPCA_{Y*_c}; erosion = 1 − saving(P10)/saving(P10c).
+  - If saving(P10c) ≤ 0, there is nothing to erode: erosion is **undefined** and is reported as such, together with the absolute CPCA difference, and K4's erosion trigger does not fire.
+  - If saving(P10) < 0 < saving(P10c), erosion > 1 is reported as is.
 - H3-L: per-policy screen failures in P11 vs P11c.
-- S2-family contrasts (C2, C3 vs the best S2-screen-passing baseline, chosen on development worlds): Bonferroni over 8 cells (consistent with K2).
+- **S2-family contrast** (v3), fixed in advance:
+  - **One** S2 candidate is preselected per cell on development worlds: whichever of C2 or C3 has the lower development CPCA while passing the development S2 screen and matched utility.
+  - **One** fixed S2 comparator is preselected per cell on development worlds: the S2-screen-passing baseline with the lowest development CPCA.
+  - There is no held-out substitution: a held-out failure of either makes the cell inconclusive for K2.
+  - 8 contrasts, Bonferroni over 8.
 
 ### 10.5 Sample size (fixed; no escalation)
 - 60 held-out worlds per cell, fixed.
@@ -493,13 +552,14 @@ Definitions:
 
 | ID | Trigger | Decision |
 |---|---|---|
-| **K1 (kill)** | H1 is supported in no cell **and** ≥ 6 of 8 cells are conclusive **and** every conclusive cell shows evidence of no meaningful effect | Kill the materiality-validation claim; publish |
-| **K1′ (inconclusive)** | H1 is supported in no cell, and the K1 conditions are not met | Report as inconclusive. No kill and no support. The director decides on a follow-up |
-| **K2 (narrow)** | H1 is not supported, but C2 or C3 passes the S2 screen and beats the best S2-passing baseline in ≥ 1 cell, with **Bonferroni-adjusted** (8 cells) lower bound > 0.10 | Narrow to "empirical pre-filter before replay"; no proof claim |
+| **K1 (kill)** | H1 is supported in no cell **and all 8** primary cells are conclusive **and** each shows evidence of no meaningful effect | Kill the existential materiality-validation claim; publish |
+| **K1-N (narrow)** | H1 is supported in no cell, ≥ 1 cell shows evidence of no meaningful effect, but K1 is not met (some cells are inconclusive or fail to reject) | Narrow the reported conclusion to "no meaningful effect in the conclusive cells {list}". The remaining cells are reported as inconclusive. No kill |
+| **K1′ (inconclusive)** | H1 is supported in no cell and no cell shows evidence of no meaningful effect | Inconclusive; the director decides on a follow-up |
+| **K2 (narrow)** | H1 is not supported, but the preselected S2 candidate passes the S2 screen and matched utility, and beats the fixed S2 comparator in ≥ 1 cell with a Bonferroni-adjusted (8) lower bound > 0.10 | Narrow to "empirical pre-filter before replay"; no proof claim |
 | **K3 (narrow)** | H1 is supported only within {P05, P06, P07, P08} (cells whose sufficient check uses an index, counter or version path) and in none of {P01, P02, P03, P04} | Narrow to sources exposing such access paths |
-| **K4 (narrow)** | H3-D erosion point estimate ≥ 0.50 (P10 vs matched P10c), **or** any receipt-based policy fails the common screen in > 50% of P11 worlds while passing in P11c | Narrow to mediated/instrumented read paths; gateway requirement mandatory |
-| **K5 (narrow)** | In every conclusive primary H1 cell, 1 − CPCA_C1/CPCA_{best of B3, B4L} < 0.05 (point estimate) | Narrow toward a replay library |
-| **K6 (recommend)** | The best of {B3, B4L} is within 5% CPCA of the lowest-CPCA screen-passing policy in every conclusive primary H1 cell | Recommend "replay as a library" at G05 |
+| **K4 (narrow)** | H3-D erosion point estimate ≥ 0.50 (P10 vs matched P10c, frozen comparator Y*_c; not evaluated when erosion is undefined), **or** any receipt-based policy fails the common screen in > 50% of P11 worlds while passing in P11c | Narrow to mediated/instrumented read paths; gateway requirement mandatory |
+| **K5 (narrow)** | **≥ 1** conclusive primary H1 cell exists; in each conclusive cell the better of {B3, B4L} passes the common screen and matched utility vs C1; and 1 − CPCA_C1/CPCA_{that replay policy} < 0.05 (point estimate) in every conclusive cell | Narrow toward a replay library |
+| **K6 (recommend)** | **≥ 1** conclusive primary H1 cell exists; in each, the better of {B3, B4L} passes the common screen and matched utility vs the lowest-CPCA screen-passing policy, and is within 5% of its CPCA | Recommend "replay as a library" at G05 |
 | **Stop** | Oracle disagreement in any cell; negative-control validity failure; calibration or floor failure discovered after unsealing; ledger bug after unsealing | Stop, report, request a director decision. Never re-run on the same held-out salt |
 
 ---
@@ -510,12 +570,12 @@ Definitions:
 | Stage | Formula | Count |
 |---|---|---|
 | A. Deterministic pilot (only **after** G02 approval): smoke tests on development worlds | 2 worlds × 50 requests × 29 configs | 2.9 × 10³ |
-| B. Calibration (dev) | 14 cells × 20 worlds × 24 bisection iterations × (generation + oracle only, 1,000 requests) | 6.7 × 10⁶ oracle request-evaluations |
+| B. Calibration (dev) | 14 cells × 20 worlds × 24 iterations × 1,000 request ticks × **2 evaluators** (no policies) | 1.3 × 10⁷ oracle evaluations |
 | C. Development tuning | 14 cells × 20 worlds × 1,000 × 29 configs | 8.1 × 10⁶ |
 | D. Held-out primary | 14 cells × 60 worlds × 1,000 × 15 policies | 12.6 × 10⁶ |
-| E. Oracle on held-out | 14 × 60 × 1,000 × 2 evaluators | 1.7 × 10⁶ |
-| F. Sweep | 200 points × 6 worlds × 1,000 × 29 configs (dev tuning on 4 worlds; report on 2) | 34.8 × 10⁶ |
-| **Total** | | **≈ 64 × 10⁶** evaluations |
+| E. Oracle on held-out (v3) | Serve ticks differ by policy, retries and durations, so the oracle is **memoized per (item, tick)** for c* and authorization. The bound on distinct pairs per world is min(R × policies × 2 attempts × 2 (serve, use), K × T) = min(60,000, 400,000) = 60,000, for each of 2 evaluators. So 14 × 60 × 60,000 × 2 | ≤ 1.0 × 10⁸ oracle evaluations (worst case); the expected count is much lower because ticks are shared |
+| F. Sweep | 200 points × 6 worlds × 1,000 × 29 configs = 34.8 × 10⁶ policy evaluations, **plus** memoized oracle ≤ 200 × 6 × min(29 × 1,000 × 4, 400,000) × 2 ≤ 2.8 × 10⁸ (worst case) | 3.5 × 10⁷ policy + ≤ 2.8 × 10⁸ oracle |
+| **Total** | | ≈ 5.6 × 10⁷ policy evaluations + ≤ 4.0 × 10⁸ oracle evaluations (worst case, memoized) |
 
 ### 12.2 Caps
 | Stage | CPU-hour cap |
@@ -527,7 +587,11 @@ Definitions:
 | F | 10 |
 | **Total** | **24 CPU-hours** |
 
-- **Pilot projection rule:** after Stage A, the measured per-evaluation time is extrapolated to B–F. If the projection exceeds 24 CPU-hours, the **sweep is reduced first** (to ≥ 100 points). If it still exceeds the cap, stop and request a director decision. Primary cells are never reduced.
+- The stage caps sum to 23.5 CPU-hours, within the 24-hour overall cap. The remaining 0.5 h is reserve for one re-run of a failed **development** stage only.
+- **Per-stage pilot projection and stop (v3).** After Stage A, the per-evaluation policy cost and per-evaluation oracle cost are measured separately and projected for **each** of stages B–F, using its worst-case count from §12.1.
+  - B, C or D+E projected over its cap → **stop before that stage** and request a director decision. These stages are never silently reduced.
+  - F projected over its cap → reduce sweep points proportionally, down to ≥ 100. If it is still over → drop F and report.
+  - During execution, a stage that reaches its cap is **halted**, its partial artifacts are kept and labelled incomplete, and the director is asked. No stage may borrow another stage's budget.
 - **Other caps:** $0; 0 network calls; 0 LLM calls.
 
 ### 12.3 Artifacts (≤ 5 GB compressed, worst case)
@@ -562,6 +626,7 @@ Run 1 P01 development world and 1 P12 development world, 50 requests each, all 2
 7. no policy process can read oracle state;
 8. no query is double-charged within a request (replay-result reuse);
 9. the fence retry → abstain path is exercised at least once in P12.
+10. every deterministic counterexample CE-1 to CE-10 (Appendix E) produces the required behaviour for every policy it names.
 
 ### 13.2 Acceptance checklist (G03 → G04)
 - [ ] Manifest SHA-256 matches the approved version; all Appendix B cross-references agree
@@ -584,6 +649,7 @@ Run 1 P01 development world and 1 P12 development world, 50 requests each, all 2
 - The oracle shares the generator.
 - Partition-level ACLs only; no delegation; restricted c_p is not studied.
 - `S_api` freshness relies on the read-at-serve-tick model (§4.3). Real APIs with response latency would need an additional fence.
+- Under the primary API regime, T3-false requests are unanswerable for every policy (§4.3a). That reduces P03's served share equally across policies; the share is reported.
 
 ## 15. Open items for the director
 1. Approve or adjust the v2 frozen numbers (§0, §9.3, §11, §12).
@@ -632,3 +698,32 @@ Run 1 P01 development world and 1 P12 development world, 50 requests each, all 2
 - ResidualAuth [2609.08062v2](https://arxiv.org/abs/2609.08062v2) (ABS)
 - Keep Your Receipts [2610.17719v1](https://arxiv.org/abs/2610.17719v1) (ABS)
 - Total Cost of Agency [2609.23790v1](https://arxiv.org/abs/2609.23790v1) (ABS)
+
+## Appendix D. v3 response map to review 6101323225
+
+| Item | Resolution |
+|---|---|
+| 1 Witness identities vs existence proofs; T7/T9 empty cases | §4.1 value semantics: T2/T3/T8 values are booleans and witnesses are unscored metadata. T4/T7/T9 are validated against the exact deterministic selection. Empty cases are defined. CE-1, CE-2 |
+| 2 Multi-call API; atomic fence; time/context validity for B2/B3/B4L/B5/B6 | §4.3 (atomic V₀/V₁ comparison within one request, no silent receipt refresh), §4.3a (primary regime: multi-call unversioned results → every policy abstains, warranted; `atomic_batch` only in the sweep), §7.1 item 5 (expiry checks for every reuse policy). CE-3 to CE-6 |
+| 3 Requester-independent domains; T8 conflict; R(K) recompute on new partition membership; B0 broad reads | §4.1 (f, O and D over the full state), §5.3 (R(K) at t_serve, membership versioning and recompute, authorized B0 reads). CE-7, CE-8 |
+| 4 S2 n_ev and fresh errors; K2 multiplicity; K1 existential; K5/K6 vacuity; H3-D comparator | §9.3 (conditional estimand, actual n_ev, fresh-error screen), §10.4 (preselected S2 candidate and comparator; frozen Y*_c; undefined erosion), §11 (K1 requires all 8; new K1-N; K5/K6 need ≥ 1 conclusive cell plus eligibility) |
+| 5 Seed pairing; salt encoding; offline held-out run | §10.1 (independent RNG streams; canonical parent cell ID; shared `base` stream for H2; 32-byte salt, hex encoding, raw-byte commitment; owner offline-run option) |
+| 6 Oracle accounting; stage caps; per-stage projection; PR description | §12.1 (memoized per (item, tick); worst-case bounds incl. calibration and sweep with 2 evaluators), §12.2 (23.5 h + 0.5 h reserve; per-stage projection and stop). PR description updated |
+
+## Appendix E. Deterministic counterexamples (must be encoded as G03 unit tests)
+
+Each case states the setup and the required behaviour. Each becomes a scripted single-world test in the smoke suite.
+
+| ID | Setup (ticks) | Naive behaviour (wrong) | Required behaviour |
+|---|---|---|---|
+| CE-1 | T3, category k: supplier a ($10, certified) is the stored witness for value true at tick 10. At tick 20 supplier b ($5, eligible, certified) is inserted. Request at tick 30 | Scoring the witness identity would call the stored answer stale, although "∃ certified" is still true | The value is boolean true, so it is correct. C1 validates through a's single API call. b's insertion is irrelevant to correctness |
+| CE-2 | T8: stored true, with a 4-hop path x→…→y. A 2-hop path is added at tick 20 | Scoring path identity would flag staleness | Boolean true is correct. Path-edge validation suffices. **However**, R(K)'s community set may grow (CE-8) |
+| CE-3 | T3-false at tick 10 over eligible rows {a, b}. At tick 11 the earlier-read cert(a) flips to valid; the last call cert(b) completes at tick 12 | Serving "false" at tick 12 after the relational fence passes is a fresh error, because a is now valid | Under the primary regime every policy **abstains** (§4.3a), and the oracle marks the request unanswerable. Under the sweep's `atomic_batch`, the batch returns both at one tick |
+| CE-4 | T6 for customer u: stored true at tick 50, with the earliest unpaid due_tick = 100. No writes. Request at tick 120 | B3/B4L replay rows are identical, so they serve true, but the value is false (overdue) | Every policy checks t_serve < e = 100, fails it, and recomputes → false |
+| CE-5 | T9: stored (w, p, cert valid) at tick 10, with cert expiry at tick 40 and no writes. Request at tick 50 | B5 versions match, so it serves cert valid, which is wrong | The expiry check fails, so the policy recomputes with one API call |
+| CE-6 | Any template: a write lands between V₀ (t_val0) and the fence | Comparing against the receipt's stored versions, or refreshing them, would miss or mask the write | The fence compares V₁ with **this request's** V₀ → retry, then abstain on a second change. Stored receipt versions change only through a successful recompute |
+| CE-7 | T8: requester p6 (restricted, community 0 only). x in community 0. The full-graph BFS reaches community 3 | A readable-only BFS would compute a requester-dependent value, and might serve a "false" that is wrong in the full graph | The value is computed over the full graph. R(K) includes community 3, so p6 is **denied** (outcome 5 per the oracle) |
+| CE-8 | T8-true for p2 (communities 0–4). At tick 20 a new edge makes community 7 reachable within 4 hops. The path edges are unchanged | Path validation passes, and the serve would skip re-authorization | Graph-version changed → R(K) recomputed (BFS) → it includes community 7 → p2 **denied** |
+| CE-9 | T4: stored ⊥ (no eligible supplier in k). An eligible supplier is inserted in a region outside the stored partition set | The stored R(K) misses the new partition | RVC(suppliers, k) changed → partition set and R(K) recomputed, and the value re-probed → (w, p) |
+| CE-10 | T7 with only 2 eligible suppliers: the value is (a, b). A third is inserted | Stopping at 3-row semantics, or erroring on n < 3 | The probe of min(4, n) rows returns 3 rows → value (a, b, c) differs → recompute |
+

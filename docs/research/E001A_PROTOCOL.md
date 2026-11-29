@@ -1,491 +1,634 @@
 # E001A_PROTOCOL — Preregistered protocol for experiment E001a (deterministic simulation)
 
-**Task:** PROT-01 (issue #5) · **Gate:** G02 (protocol/documentation only) · **Author:** Claude (research lead) · **Draft:** v1, 2026-11-28
-**Status:** submitted for director review. **Not frozen** until the director explicitly approves it. G03 (implementation) and all experiment execution remain **blocked** until then.
-**Companion file:** `docs/research/e001a_manifest.yaml`. This is the frozen workload and parameter manifest, written as declarative data with no implementation. Where this document and the manifest disagree, the manifest's numbers win. A disagreement is an erratum to be fixed before freeze.
+**Task:** PROT-01 (issue #5) · **Gate:** G02 (protocol/documentation only) · **Author:** Claude (research lead) · **Draft:** v2, 2026-11-29. It responds to the director's G02 review [6100186954](https://github.com/purushpsm147/EpistemicDB/pull/6#pullrequestreview-6100186954) on v1 (`6811686`).
 
-**Dependency.** This protocol builds on the research accepted in [PR #4](https://github.com/purushpsm147/EpistemicDB/pull/4) at head `d5c0e7ddbd78c96765918c0cd4c79fca41c60723`: `docs/research/PRIOR_ART.md` (written PA) and `docs/research/E001_PROPOSAL.md` (written PROP). Those files are **not** duplicated on this branch. If PR #4 merges first, this PR rebases onto it with no content change. If this PR is reviewed first, the dependency is stated here and in the PR description.
+**Status:** submitted for director review. **Not frozen** until the director explicitly approves it. G03 (implementation), any pilot, and all experiment execution remain **blocked** until then.
 
-**What this protocol is.** It is a preregistration of a **deterministic simulation**. Inference cost and cache prices are **modelled parameters**, not measurements of any production system. No result of E001a may be presented as measured production performance or as evidence about how common any regime is in practice.
+**Companion file:** `docs/research/e001a_manifest.yaml` (declarative data, no implementation). Where this document and the manifest disagree, the manifest's numbers win, and the disagreement is an erratum to be fixed before freeze. Appendix B lists every cross-reference that must agree.
+
+**Dependency:** the research accepted in [PR #4](https://github.com/purushpsm147/EpistemicDB/pull/4) at head `d5c0e7ddbd78c96765918c0cd4c79fca41c60723` (errata PASS, review 6100186849). That is `docs/research/PRIOR_ART.md` (PA) and `docs/research/E001_PROPOSAL.md` (PROP). Neither is duplicated here.
+
+**Nature of the experiment.** E001a is a deterministic simulation. Inference cost, cache prices, query costs and latencies are **modelled parameters**, not measurements. No E001a result may be presented as measured production performance, or as evidence of how common any regime is.
 
 ---
 
-## 0. Decision summary (what the director is asked to approve)
+## 0. Decision summary
 
-| # | Decision | Value |
+| # | Decision | v2 value |
 |---|---|---|
-| 1 | Primary hypothesis | H1: under S1 safety and matched utility, the materiality validator C1 has lower **cost per correct authorized answer (CPCA)** than the best eligible S1 baseline in at least one primary H1 cell (§2) |
-| 2 | Primary cells | 12 (P01–P12): 8 H1/H2 economy cells and 4 safety cells (§6.1). Exploratory sweep: 400 Latin-hypercube points (§6.2) |
-| 3 | Independence unit | The **world** (one generator seed). Requests within a world are never treated as independent trials (§10) |
-| 4 | Sample size | 20 development worlds and 60 held-out worlds per primary cell. One pre-declared escalation to 120 held-out worlds (§10.5) |
-| 5 | S1 safety threshold | Zero unsafe serves **and** zero unauthorized serves in every held-out world of the cell. Reported with the one-sided 95% upper bound on the per-world failure probability: ≤ 4.9% for 60 worlds, ≤ 0.42% pooled over 720 worlds (§9.3) |
-| 6 | S2 safety threshold | One-sided 95% cluster-bootstrap upper bound on the per-served-reuse unsafe rate ≤ 1.0% (§9.3) |
-| 7 | Matched utility | The candidate's correct-authorized-answer rate is ≥ the comparator's − 0.5 pp, **and** its unwarranted-abstention rate is ≤ the comparator's + 0.5 pp (non-inferiority, §9.4). Deny-all cannot win |
-| 8 | Minimum effect | Relative CPCA saving ≥ 10%, with the lower bound of a Bonferroni-adjusted one-sided 95% interval above 10% (§10.3) |
-| 9 | Kill/narrow thresholds | K1–K6 frozen with numbers (§11) |
-| 10 | Budget | ≤ 8 CPU-hours for the whole run set, $0, no network, no LLM calls (§12) |
+| 1 | Scope (director-approved in principle) | Direct, partition-level ACLs only; no delegation. Derivation f is deterministic code. Minimum effect 10%. Utility margin 0.5 pp |
+| 2 | Primary hypothesis | H1: in ≥ 1 of 8 primary H1 cells, C1 passes the **common safety screen** (§9.3) and matched utility, and its CPCA is lower than the fixed development-selected comparator's, with an adjusted lower bound on relative saving > 10% |
+| 3 | Cells | 12 primary (P01–P12) plus 2 matched no-gap controls (P10c, P11c). Exploratory sweep: 200 Latin-hypercube points |
+| 4 | Independence unit | The world. Fixed held-out sample of 60 worlds per cell. **No adaptive escalation** |
+| 5 | Common safety screen (every policy, every proof class) | 0 held-out worlds with any unsafe reuse (outcome 2), fresh error (outcome 4) or unauthorized serve (U). Reported as the per-cell world-level Clopper–Pearson bound, 4.87% for 0/60. **No pooled cross-cell bound** |
+| 6 | S2 screen (secondary family) | World failure criterion: a world fails if its unsafe rate per served reuse exceeds 1%. Pass iff the one-sided 95% CP upper bound on P(world fails) is ≤ 10% (i.e. ≤ 1 failing world of 60), with ≥ 50 evidence worlds, and U = 0 in every world |
+| 7 | Proof status | Reported **separately** from the empirical screen: "proof-conditional" (with a written sufficiency argument under stated assumptions) vs "empirical only" |
+| 8 | Comparator | Fixed development winner over **all** baselines (any proof status) that pass the screen and utility on development worlds. A held-out failure makes the cell **inconclusive**; there is no substitution |
+| 9 | Kill | K1 needs **evidence of no meaningful effect** (adjusted upper bound of saving ≤ 10%), not mere failure to reject |
+| 10 | Budget | Staged and capped at 24 CPU-hours, ≤ 5 GB compressed artifacts, $0, no network, no LLM. Worst-case accounting in §12 |
+| 11 | Salt | The owner generates and holds a 256-bit salt offline. Only SHA-256(salt) is published, before G03. No secret goes in the repo or chat |
 
 ---
 
-## 1. Targeted second literature pass (PROP §14; director decision D4)
+## 1. Targeted second literature pass (unchanged from v1; director: "sufficient as motivation")
 
-**Time-box:** one work cycle on 2026-11-28. **Method:** arXiv API searches over the five scoped topics, abstracts read for the candidates, and selected sections read for the two most relevant papers. **No figure from this pass is used to set a protocol threshold.** Figures are used only to motivate parameter *ranges* that the sweep explores anyway.
-
-| Topic | Source (pinned) | Read level | What it changes in this protocol |
-|---|---|---|---|
-| Dependency-guarded answer reuse | **FinCacheServe**, Zeng & Jin, [arXiv:2607.26076v1](https://arxiv.org/abs/2607.26076v1) | FT, partial: Abstract; §3 (consistency target, reuse-gate predicates Eqs. 2–6); §4.1–4.2; §9 Validity scope | **The closest new competitor.** It reuses answers when the request signature, document versions, evidence fingerprint, tool fingerprint, model and decoding configuration all match, with a linearization point τ (§3). Its consistency target is *"dependency freshness with respect to recorded source versions, evidence fingerprints, and tool fingerprints. Factual financial correctness remains a separate … property"* (§9). It does not address the justified-scope gap that a phantom insert exploits, nor materiality. **Effect:** it is the template for baseline **B5** (version + fingerprint guard), and it reinforces that the oracle must score *correctness at t_serve*, not dependency freshness |
-| Freshness-aware semantic caching | **FreshCache**, Mansoor, Ahmad, Yoon, [arXiv:2607.04281v1](https://arxiv.org/abs/2607.04281v1) | ABS | Risk-constrained reuse with an estimated staleness probability. It reports that "only 34.3% of detected content changes actually affect answer correctness" (LLM-judged, 396 change pairs). **Effect:** this motivates the immaterial-share range explored in the sweep (§6.2: 0.3–0.95). It is **not** used as a threshold, and the 34.3% is LLM-judged, so it carries no S1 standing |
-| TTL vs change rate | **ChurnBench**, Singh, Priyam, Bhowmick, [arXiv:2609.11515v2](https://arxiv.org/abs/2609.11515v2) | ABS | "the variable a drift benchmark should sweep is therefore TTL configuration against each entity's rate of change". Ground truth is computed from an append-only ledger at *both* retrieval and evaluation timestamps. **Effect:** adaptive TTL (B1a) uses a per-item change-rate estimate, and the oracle evaluates at t_serve and t_use (§4.3) |
-| Cost per successful task, not tokens | **Token Reduction Is Not Cost Reduction**, Weinberger & Hozez, [arXiv:2607.12161v5](https://arxiv.org/abs/2607.12161v5) | ABS | Billed cost is weakly correlated with token reduction (r = 0.15). Cache creation and reads dominate input cost. **Effect:** the primary metric is cost per correct authorized answer, and cache writes are charged (§8) |
-| Prompt-cache economics | **Keeping the Cache Warm Pays**, Khailo, [arXiv:2607.19214v2](https://arxiv.org/abs/2607.19214v2); **Don't Break the Cache**, Lumer et al., [arXiv:2601.06007v2](https://arxiv.org/abs/2601.06007v2); **Silent and Costly** (CACHELINT), Zhang et al., [arXiv:2610.34817v2](https://arxiv.org/abs/2610.34817v2) (ICSE 2027 per Comments) | ABS | Cache residency expires (TTL), and agent pauses evict prefixes. Mis-integration of caching is common and silent. **Effect:** the cache model has an explicit expiry, write premium and residency (§8.3), applied **identically** to every policy |
-| Revocation in agent memory | **Revoked but Still Authoritative**, Shen, Toyoda, Leung, [arXiv:2609.08258v1](https://arxiv.org/abs/2609.08258v1); **ResidualAuth**, Choi et al., [arXiv:2609.08062v2](https://arxiv.org/abs/2609.08062v2) | ABS | No measured memory system enforced soft revocation by default. Under revocable *delegation*, current permissions alone do not determine correct decisions ("two histories can yield identical current permissions yet require opposite decisions"). **Effect:** revocation races are first-class (§5.4). **Scope limit:** E001a uses direct ACLs only and **excludes delegation**, because ResidualAuth shows a serve-time ACL check is insufficient under delegation (§5.4) |
-| Receipts as sufficiency bundles | **Keep Your Receipts**, Choudhary, [arXiv:2610.17719v1](https://arxiv.org/abs/2610.17719v1) (NeurIPS 2026 workshop per Comments) | ABS | Constructor-emitted "receipts" (alternative sufficient evidence bundles) are audited by re-derivation, and their faithfulness depends on receipt shape. Rebuilds with a sampling constructor differ widely. **Effect:** terminology. This project's "observation receipt" is an execution log, not a model self-report. It also supports keeping the derivation f deterministic in E001a |
-| Cost attribution | **Total Cost of Agency**, Singh, Priyam, Bhowmick, [arXiv:2609.23790v1](https://arxiv.org/abs/2609.23790v1) | ABS | Memory-injection tokens are a separable cost component. **Effect:** the ledger separates evidence-injection tokens from the stable prefix (§8) |
-
-**Unresolved after this pass:**
-- I found no study of *exact query replay vs materiality validation* under priced prompt caching. This is a gap in what I found, not a novelty claim.
-- FinCacheServe's results (53.27% skip, zero observed dependency-stale outputs) are not verified beyond the abstract and §3/§9, and are not used centrally.
-- The FreshCache 34.3% figure is LLM-judged and not verified.
-
-**External replication (D5):** not required. No central E001a decision depends on an external numeric result.
+- The sources are pinned in v1 §1, kept here verbatim in Appendix C.
+- **Status:** every claim from this pass is **provisional pending independent verification**. **No numerical threshold, range bound or decision rule in this protocol is derived from them.**
+- FinCacheServe (2607.26076v1) motivates the *design* of baseline B5. ResidualAuth (2609.08062v2) motivates *excluding* delegation.
 
 ---
 
-## 2. Hypotheses and null (operational)
+## 2. Hypotheses and null
 
-Notation: CPCA = cost per correct authorized answer (§8.5). "Eligible S1 baseline" = a baseline that meets the S1 safety threshold (§9.3) in that cell after tuning. "Primary H1 cells" = P01–P08 (§6.1).
+Notation:
+- CPCA = cost per correct authorized answer (§8.5). It is computed as a ratio of totals over worlds, so it is never infinite per world.
+- "Comparator" Y*_P = the fixed development winner for cell P (§10.2).
 
 | ID | Statement | Test |
 |---|---|---|
-| **H1** (primary) | In at least one primary H1 cell, **C1** meets S1 safety and matched utility, and its CPCA is lower than the **minimum CPCA over all eligible S1 baselines** by a relative saving whose adjusted lower bound exceeds 10% | §10.3 |
-| **H2-A** (secondary) | In P03 (monotone, expensive witness check), C1's mean validation cost per reuse is ≥ 50% of B4L's mean replay cost per reuse | Ratio with cluster-bootstrap 95% CI. Supported if the lower bound is ≥ 0.5 |
-| **H2-B** (secondary) | In P05 (absence or min, indexed), C1's mean validation cost per reuse is ≤ 10% of B4L's mean replay cost per reuse | Supported if the upper bound is ≤ 0.10 |
-| **H2-C** (secondary) | Monotonicity alone does not predict validation cost: (P03 ratio − P01 ratio) and (P06 ratio − P05 ratio) are both > 0 with intervals excluding 0 | Paired by construction across cells: same seeds, different templates |
-| **H3-D** (safety) | Under detectable coverage loss (P10), fail-closed keeps every S1 policy at zero unsafe serves, at a measurable cost. Savings erosion = 1 − saving(P10)/saving(P01-equivalent) | Report the erosion point estimate and CI |
-| **H3-L** (safety) | Under latent coverage loss (P11), every receipt-based policy (B2, B3, B4L, B5, B6, C1, C2) shows unsafe serves > 0 in a majority of worlds, unless the mediated-gateway assumption holds. B0 and B0f are unaffected by observation-omission types L1 and L3 | Report per-policy unsafe rates by latent type |
-| **H0** (null) | No candidate C-policy beats the best eligible baseline under the H1 test in any primary H1 cell | A **valid outcome**, to be reported as such (K1) |
+| **H1** (primary) | ∃ P ∈ {P01…P08}: C1 passes the safety screen and matched utility in P, and the Bonferroni-adjusted (8 cells) one-sided lower bound of s_P = 1 − CPCA_C1/CPCA_{Y*} exceeds 0.10 | §10.3 |
+| **H2-A** (secondary) | In P03, the ratio (C1 mean validation CU per reuse) / (B4L mean replay CU per reuse) has a 95% lower bound ≥ 0.5 | Paired world bootstrap |
+| **H2-B** (secondary) | In P05, the same ratio has a 95% upper bound ≤ 0.10 | Paired world bootstrap |
+| **H2-C** (secondary) | ratio(P03) − ratio(P01) > 0 and ratio(P06) − ratio(P05) > 0, each with a 95% interval excluding 0 | Worlds are paired by seed index across cells |
+| **H3-D** (safety) | Under detectable loss, every proof-conditional policy still passes the screen. Its savings erosion is measured against the matched no-gap control P10c | §11 K4 |
+| **H3-L** (safety) | Under latent loss (P11), receipt-based policies fail the screen in a majority of worlds. The comparison is against P11c | §11 K4 |
+| **H0** | No primary H1 cell supports H1 | Reported as an outcome. K1 only if evidence of no meaningful effect (§11) |
 
-**H2 is partly design-implied.** In a simulation, validation and replay costs follow from the modelled access paths (§3.3). H2-A and H2-B therefore largely check that the modelled access paths behave as specified, similar to the "largely implied by design" caveat in PA E4. The empirical content of H2 lies in *total* cost per reuse, which also depends on recompute frequency. H2 results must be reported with this caveat.
+**H2 is partly design-implied:** validation and replay costs follow from the modelled access paths. The empirical content of H2 lies in total cost per reuse, which also depends on recompute frequency and fence retries.
 
 ---
 
 ## 3. Simulation model
 
-### 3.1 World
-- A world is generated from one seed. It contains three sources, a principal set, a logical clock (ticks 0…T, T = 2,000) and an event stream.
-- Exact parameters are in the manifest under `world`.
+### 3.1 World generation (all distributions in manifest `generator`)
 
-| Source | Kind | Contents | Access paths offered (per cell) |
-|---|---|---|---|
-| `S_rel` | Versioned relational store | `suppliers(id, category, region, price, eligible, rating, notes, acl)`: 2,000 rows. `invoices(id, customer, due_tick, paid, amount, notes, acl)`: 5,000 rows | point(id); range-scan(predicate); **index**(category, price) for min/top-k; **range-version counter** per (customer) and per (category); full scan |
-| `S_api` | Unversioned-by-default external API (per-item lookups) | `certification(supplier_id) → {valid, expiry}` | point only. Versioned only in cells where `S_api.versioned = true` |
-| `S_graph` | Versioned edge store | 1,000 nodes, 4,000 directed edges, each edge with an ACL | neighbours(node); full traversal |
+**`S_rel.suppliers`: 2,000 rows**
+- category ~ Uniform{0..19}; region ~ Uniform{0..4}
+- price ~ round(LogNormal(μ = 4.0, σ = 0.5), 2)
+- eligible ~ Bernoulli(0.6); rating ~ Uniform{1..5}; notes = random 16-char string
 
-**Row versioning.** Every row carries `row_version`, incremented on any write to any field (material or not). Each table has `table_version`. Range-version counters increment whenever any row in their range is inserted, deleted or updated in an indexed field.
+**`S_rel.invoices`: 5,000 rows**
+- customer ~ Uniform{0..399}; customer_group = customer mod 8
+- amount ~ round(LogNormal(6, 1), 2)
+- due_tick ~ Uniform{0..T+500}; paid ~ Bernoulli(0.7)
+- notes as above
 
-### 3.2 Principals and ACLs
-- 8 principals. Each row and edge has an ACL ⊆ principals, drawn by the generator (manifest `acl`).
-- Direct grants only. **No delegation** (§1, ResidualAuth).
+**`S_api.certification(supplier_id)`**
+- valid ~ Bernoulli(0.7); expiry_tick ~ Uniform{0..T+500}
+- Validity at tick t = valid ∧ t < expiry_tick (time-dependent truth, like T6)
 
-### 3.3 Access-path costs (modelled, in query cost units, QCU)
-- point = 1
-- indexed probe (min, top-k, existence-in-range) = 2
-- range-version counter read = 1
-- scan = 0.01 per row touched
-- `S_api` point = 50
-- graph neighbours = 0.5 per call
-- graph traversal = 0.02 per edge touched
+**`S_graph`**
+- 1,000 nodes in 10 communities of 100.
+- 4,000 directed edges: 80% intra-community, 20% inter-community, uniformly random endpoints, no self-loops, no duplicates.
 
-QCU convert to cost units at λ = 10 per QCU in primary cells (manifest `cost.lambda_qcu`). λ is swept in §6.2.
+### 3.2 Partition-level ACLs and principal cohorts
+(This replaces v1's random row ACLs: director item 1.)
 
-### 3.4 Events (generator)
+**Partitions:**
+- suppliers by `region` (5)
+- invoices by `customer_group` (8)
+- graph edges by source-node community (10)
+- `S_api` is one partition
 
-| Event | Definition | Material? |
+**ACLs live only at partition level; there are no row-level ACLs.** So a record's readability equals its partition's readability, and the ACL "summary" is exact by construction.
+
+**Principal cohorts (8 principals):**
+
+| Cohort | Principals | Readable partitions |
 |---|---|---|
-| `upd_immaterial` | Change to a field that the template's f does not read, or a change that provably cannot change c (e.g. a non-minimum supplier's price rises) | Determined by the oracle: material iff c changes |
-| `upd_material` | Change that alters c (e.g. the minimum supplier's price rises above the second-best) | Oracle |
-| `insert_phantom` | A new row that satisfies the template predicate. It is material if it changes c (e.g. a new cheaper eligible supplier), immaterial otherwise | Oracle |
-| `delete` | Row removal | Oracle |
-| `acl_grant` / `acl_revoke` | ACL change on a row or edge | Affects authorization, not c |
-| `api_flip` | A certification validity change in `S_api` | Oracle |
+| global | p0, p1 | all |
+| regional-A | p2, p3 | supplier regions {0, 1, 2}; invoice groups {0–3}; communities {0–4}; `S_api` |
+| regional-B | p4, p5 | supplier regions {2, 3, 4}; invoice groups {4–7}; communities {5–9}; `S_api` |
+| restricted | p6, p7 | supplier region {0}; invoice group {0}; community {0}; no `S_api` |
 
-Rates are calibrated per cell on development seeds only, to hit the cell's target *per-reuse-interval* probabilities (manifest `cells.*.targets`) within ±20%. The calibrated rates are then frozen into the manifest **before** held-out seeds are unsealed (§10.1).
+**Why cohorts.** v1 drew independent random row ACLs. Under that scheme, full-domain authorization over a predicate domain of ~100 rows has probability about 0.6875^100 ≈ 5×10⁻¹⁷ (director's counterexample), so almost no request would be answerable. With partition-level cohorts, a domain spanning m partitions is readable iff the principal's cohort covers those m partitions. This gives controllable, non-trivial answerable rates.
 
-### 3.5 Requests
-- Each world has K = 200 knowledge items (template instances with parameters, e.g. category, customer, node pair) and R = 1,000 requests.
-- Each request names one item and one requesting principal, and arrives at a tick drawn from a Poisson process.
-- Item popularity is Zipf(s = 1.0). The mean repeat rate is 5 requests per item.
-- The first request for an item is its **acquisition**: a derivation charged to every policy identically.
+**ACL events** (P12 only): `acl_revoke(partition, principal)` and `acl_grant(partition, principal)` change one cohort member's access to one partition. Each partition has an `acl_version` counter that increments on any change. Cost: 0.1 QCU per partition checked.
+
+### 3.3 Principal sampling and floors
+- For each request on item i, let A_i = the principals authorized for all of R(K_i) at generation time (§5.3).
+- Draw the requester from A_i with probability q_auth = 0.8, otherwise uniformly from the complement. If the complement is empty, draw from A_i.
+- **NC2 stress:** in P12, q_auth = 0.6.
+- **Item scope:** items whose D(c) spans more partitions than any cohort covers are not generated. Items are drawn so that each cohort has ≥ 20% of items fully readable.
+- **Floors**, checked on development worlds during calibration (§3.6):
+  - answerable share ≥ 0.50 of requests;
+  - served-reuse opportunity share ≥ 0.25 of requests. An opportunity is a request on an already-acquired item, by an authorized principal, where c*(t_serve) equals the stored c.
+- If a floor fails, q_auth is raised in steps of 0.05, up to 0.95, before freeze. If it still fails, the cell is redesigned and reported to the director **before** held-out unsealing.
+
+### 3.4 Access paths and costs (QCU; manifest `access_cost_qcu`)
+
+| Operation | QCU | Notes |
+|---|---|---|
+| point(id) | 1 | Returns one row (f-columns plus row_version) |
+| version_read(id) | 0.2 | Row version only (B5 fingerprints) |
+| indexed probe | 2 + 0.1 × rows_returned | Indexes: suppliers(category, eligible, price, id); invoices(customer, paid, due_tick, id) |
+| range-version counter read | 1 | §3.5 semantics |
+| table-version read | 1 | — |
+| scan | 0.01 × rows_in_range | Range = partition key or category; page limit 500 rows (D1) |
+| `S_api` point | 50 | Non-snapshot; returns state at the call's completion tick |
+| graph neighbours(node) | 0.5 | — |
+| graph-version read | 1 | Global edge-set version counter |
+| ACL check | 0.1 per partition | Reads the acl_version too |
+| receipt write | 0.05 CU per stored field | At acquisition and after every recompute |
+
+Conversion: λ = 10 CU per QCU in primary cells.
+
+**Ordering and ties:** eligible-supplier order is (price ascending, id ascending), so ties break by id. Top-k returns the first k rows in this order. The probe fetches k + 1 rows, so its cost is 2 + 0.1 × (k + 1).
+
+### 3.5 Counter semantics (S1 proof obligation; director item 2)
+A **range-version counter** RVC(table, key) increments by 1 whenever any of the following happens to a row whose old *or* new key value equals `key`:
+1. insert;
+2. delete;
+3. update of **any** field listed in *any* template's `f_columns` for that table;
+4. update of the key field itself. **Both** the old-range and the new-range counters increment.
+
+**Not covered:** updates to non-f-column fields (e.g. `notes`). These bump `row_version` and `table_version` only.
+
+**Time-dependent truth is not covered by counters.** Two cases exist: invoice overdue status (`due_tick` < t), and certification expiry. Validators must handle these with a stored **expiry tick** (§4.1).
+
+### 3.6 Events and calibration (manifest `events`, `calibration`)
+
+**Event generators** (each a Poisson process per tick, with rates scaled per cell):
+
+| Generator | What it does | Effect |
+|---|---|---|
+| `g_targeted_material(item)` | Constructs an event that changes c* for a random active item. Examples: raise the current minimum's price above the 2nd; insert a cheaper eligible supplier (phantom); mark an unpaid invoice due before now; delete a path edge; flip a witness's eligibility; flip certification | Always material |
+| `g_fcol_random` | Random insert, delete or f-column update within an active item's domain | May or may not be material; the oracle labels it |
+| `g_nonf_random` | Random notes/rating update | Never material for any template; changes row_version |
+
+**Calibration algorithm (development seeds only).** For each cell:
+1. Bisect a rate scale r_mat on `g_targeted_material` so the measured P(material change per reuse interval) hits `targets.p_material` within ±20%.
+2. Then bisect r_f on `g_fcol_random` so the measured P(O changed ∧ c unchanged per interval) hits `targets.p_immaterial` within ±20%.
+3. Set r_nonf = r_f.
+
+Each bisection runs ≤ 12 iterations over the 20 development worlds. Final rates are rounded to 3 significant digits and written into the manifest `calibrated_rates` block **before** held-out unsealing. If ±20% is not reached, the cell is reported to the director before unsealing.
+
+### 3.7 Requests
+- K = 200 items and R = 1,000 requests per world.
+- Zipf(1.0) item popularity; Poisson arrivals over T = 2,000 ticks.
+- The first request per item is its acquisition, charged identically to all policies.
 
 ---
 
-## 4. Knowledge items, templates, and time semantics
+## 4. Templates, validators and time semantics
 
-### 4.1 Templates
-Each template defines: the derivation f (deterministic code), the observation set O recorded at derivation, the predicate domain D(c), and the C1 validator with its sufficiency argument.
+### 4.1 Templates and S1 proof obligations
+Each conclusion is a **value**: a boolean, a witness id, or a tuple. Validators must handle **both** positive and negative values.
 
-| ID | Conclusion c | f | O (logged reads) | Predicate domain D(c) | C1 validator (S1 argument) | Monotone? |
+**O = every read executed by the derivation, including failed or negative probes, not only the witness** (director item 2).
+
+| ID | Value c | f (derivation) and O | C1 validator: positive value | C1 validator: negative value | Expiry tick | Monotone in positive value? |
 |---|---|---|---|---|---|---|
-| T1 `EXIST_POINT` | "Supplier w is eligible in category k" (witness w) | point read of w | {w} | {w} | Re-read w: `eligible ∧ category = k`. Sufficient because c concerns w alone | yes |
-| T2 `EXIST_ANY` | "Some eligible supplier exists in category k" | indexed existence probe | witness w plus probe result | all suppliers in k | Re-read witness w; if it still satisfies the predicate, c holds (monotone). Otherwise run an indexed existence probe | yes |
-| T3 `EXIST_CERTIFIED` | "Some supplier in k is eligible **and** API-certified" | scan k, then `S_api` checks until the first success | witness w; `S_api(w)` | k × `S_api` | Re-check w in `S_rel` (1 QCU) **and** `S_api(w)` (50 QCU). **This is the H2-A counterexample:** monotone, but the witness check is expensive | yes |
-| T4 `MIN_INDEXED` | "w is the cheapest eligible supplier in k at price p" | index min | witness w, p, index snapshot | all eligible suppliers in k | Indexed min probe: c holds iff the probe returns (w, p). This covers phantom inserts. **This is the H2-B counterexample:** an absence/min conclusion that is cheap | no |
-| T5 `MIN_SCAN` | Same as T4, but the index is unavailable | full scan of k | all rows of k | all eligible in k | Range-version counter on k. If unchanged → c holds. If changed → full scan. The S1 argument holds only if the counter covers inserts, deletes and indexed-field updates, which is specified | no |
-| T6 `ABSENT_RANGE` | "Customer u has no overdue unpaid invoice" | scan invoices for u | all invoices of u | all invoices of u (incl. future inserts) | Range-version counter on u. If unchanged → c holds. Otherwise re-evaluate with an indexed probe (2 QCU) | no |
-| T7 `TOPK` | "Top-3 cheapest eligible suppliers in k are (a, b, c)" | index top-k | top-k plus 4th price | all eligible in k | Indexed top-4 probe and compare. S1 holds when the top-k set and order are equal | no |
-| T8 `PATH` | "Node y is reachable from x within 4 hops via edges p may read" | BFS | path edges | all edges within 4 hops | Re-read the path edges. If all exist and are readable → c holds (monotone witness). Otherwise BFS | yes |
-| T9 `DERIVED2` | "Category k's cheapest supplier w is certified" (derived-of-derived: T4 then `S_api`) | T4 then `S_api(w)` | T4's O plus `S_api(w)` | T4's domain plus `S_api(w)` | T4's validator plus the `S_api(w)` check | no |
+| T1 `EXIST_POINT` | eligible(w) ∧ category(w) = k ∈ {T, F} | point(w); O = {w} | point(w) | point(w) | — | — |
+| T2 `EXIST_ANY` | witness w, or ⊥ | indexed probe (k, eligible = T, LIMIT 1); O = {probe result} | point(w): still eligible ∧ in k ⇒ c holds (existence is monotone). Else indexed probe | indexed probe returns ∅ (or RVC(suppliers, k) unchanged) | — | yes |
+| T3 `EXIST_CERTIFIED` | witness w, or ⊥ | scan k; for eligible rows in (price, id) order call `S_api` until the first valid; O = scan rows + **all** `S_api` calls made | point(w) + `S_api(w)` valid at t_serve | **Full re-check:** RVC(suppliers, k) unchanged **and** re-call `S_api` for every eligible row in k (the API is unversioned) | min expiry among the witness's certification | yes |
+| T4 `MIN_INDEXED` | (w, p) or ⊥ | indexed probe (k, eligible = T) ordered, LIMIT 1 | indexed probe returns (w, p) | indexed probe returns ∅ | — | no |
+| T5 `MIN_SCAN` | (w, p) or ⊥ | scan k (index disabled for this template) | RVC(suppliers, k) unchanged ⇒ c holds. Else re-scan | same | — | no |
+| T6 `ABSENT_OVERDUE` | (no unpaid invoice of u with due_tick < t) ∈ {T, F} | scan invoices of u; O = all rows; store e_i = min due_tick among unpaid rows | RVC(invoices, u) unchanged **and** t_serve < e_i ⇒ T holds. Else indexed probe (u, paid = F, due_tick < t_serve) | F: indexed probe returns the same witness invoice, still unpaid | e_i | no (time-dependent) |
+| T7 `TOPK3` | ordered (a, b, c) | indexed probe, k + 1 = 4 rows | indexed probe of 4 rows: identical first 3 ⇒ holds | — | — | no |
+| T8 `PATH4` | path π, or ⊥ (unreachable within 4 hops via readable edges) | BFS from x ≤ 4 hops over edges the requester may read; O = **all** edges and nodes visited | all edges of π exist ∧ readable ⇒ holds (monotone) | graph-version unchanged ⇒ holds. Else re-run BFS | — | yes |
+| T9 `MIN_CERTIFIED` | (w, p, cert) | T4 then `S_api(w)` | T4 positive check + `S_api(w)` at t_serve | T4 negative check | cert expiry | no |
 
-**The C2 validator** (S2, cheaper, deliberately insufficient) for each non-monotone template omits the absence/phantom component. Examples: T4 re-reads only w's price and eligibility; T6 re-reads only previously seen invoices.
+**Written sufficiency arguments** (proof-conditional class), each under assumptions A1–A4:
+- A1: mediated gateway (L1 = L2 = 0);
+- A2: complete declared domain (L3 = 0);
+- A3: counter semantics as in §3.5;
+- A4: the fence protocol (§4.3).
 
-**Lossless canonicalization** (B4L), defined per result schema:
-- sort rows by primary key when f is order-insensitive (all templates except T7, whose order is semantic);
-- normalise numeric encodings to canonical decimal strings;
-- **never** drop columns and **never** apply tolerance.
+The arguments:
+- (T1) c depends only on row w.
+- (T2+, T3+, T8+) For a monotone existence claim, one still-valid witness implies the claim.
+- (T2−, T4, T6, T7) The indexed probe evaluates the exact predicate at the fence version.
+- (T5, T8−) The counter or version is unchanged, so no row in the domain changed in an f-column, and no insert or delete occurred.
+- (T6 time) The value can change without a write only when t crosses e_i, which is checked.
+- (T3−) Every `S_api` input is re-read.
 
-**C1i (invariance-based canonical replay)** projects results onto the columns f reads. The invariance argument per template is: f reads only the columns listed in the manifest `templates.*.f_columns`. C1i is S1 only where the manifest marks `invariance_checked: true`, which requires a declared column list that is enforced by construction in f.
+**C2 (S2, deliberately insufficient):**
+- T2−/T4/T5/T7: re-read only the stored witness rows (it misses phantoms);
+- T6: RVC only, with no expiry check;
+- T3−: RVC only, with no API re-check;
+- T8−: no check.
+
+**C1i (invariance replay):** B4L restricted to f-columns. Since queries already select only f-columns plus `row_version`, C1i = B4L with `row_version` dropped. Its proof-conditional status comes from f reading f-columns only.
+
+**Lossless canonicalization (B4L):** sort rows by primary key where f is order-insensitive (all except T7); canonical decimal strings; no column drop; no tolerance.
 
 ### 4.2 Time semantics
-For each request:
-- **t_req**: arrival.
-- **[t_val0, t_val1]**: validation, replay or recompute reads. Each read takes `read_ticks` (manifest; 0 for point and index, 1 for scan, 2 for `S_api`).
-- **t_serve = t_val1** (+0 ticks).
-- **t_use = t_serve + Δ_use**, with Δ_use = 3 ticks.
+- **t_req:** arrival.
+- **Reads:** a validation or recompute executes reads in [t_val0, t_val1]. Read durations: point, index and counter 0 ticks; scan 1; `S_api` 2. **`S_api` calls are issued last.**
+- **t_serve:** the tick at which the fence succeeds (§4.3).
+- **t_use** = t_serve + Δ_use, with Δ_use = 3.
 
-Source read semantics:
-- `S_rel` and `S_graph` offer **snapshot** reads, so all reads of one validation see one version.
-- `S_api` is **non-snapshot**: each call sees the state at its own tick.
+### 4.3 Fence protocol (all serving paths, all policies; director item 2)
+The protocol makes freshness hold at t_serve, not merely at snapshot start.
+1. Execute the relational and graph reads as a snapshot transaction at version v₀ (tick t_val0).
+2. Execute `S_api` calls, if any. Each returns state at its completion tick.
+3. **Fence check at t_serve** (= completion tick of the last read): re-read the counters/versions covering every relational and graph input used. That is the RVCs for the item's domain, or row versions for point-only items, or the graph version. Also re-read the requester's acl_versions for R(K)'s partitions.
+4. If everything is unchanged → serve at t_serve. If anything changed → retry once from step 1. If it changes again → **abstain**. Abstention is warranted or unwarranted per the oracle.
 
-Race injection writes or revokes inside (t_val0, t_val1], (t_val1, t_serve] (empty here) and (t_serve, t_use] at the cell's race rate.
+**Mixed `S_api` reads:** an `S_api` value is read at its completion tick, and the fence executes at that same tick. A flip landing after t_serve counts toward TOCTOU (t_use), not toward unsafe serving.
 
-**Authorization linearization point:** t_serve. The ACL check reads ACL state at t_serve.
+The fence costs **1 QCU per counter or version re-read** plus the ACL re-check. It is charged to every policy identically. **A policy that skips the fence is not eligible for proof-conditional status.**
 
-### 4.3 Oracle
-- **Two independent evaluators** compute, for every request:
-  - c*(t_serve) and c*(t_use) over the **full** world state;
-  - D(c)'s readability for the requesting principal at t_serve;
-  - whether a correct authorized answer was **obtainable** at t_serve (`answerable`).
-- **Evaluator A** is imperative: it replays the event log. **Evaluator B** is declarative: queries over a materialized snapshot at each tick.
-- Any disagreement between the evaluators aborts the run for that world and is logged. A world with disagreement is excluded **and counted**. If more than 1% of worlds in any cell disagree, the cell is invalid.
-- The oracle has no access to policy state. Policies have no access to oracle state.
-- **Known weakness:** both evaluators share the generator, so a generator bug affects both.
+### 4.4 Oracle
+- **Two independent evaluators** compute, per request: c*(t_serve), c*(t_use), `answerable` and authorization at t_serve, over the full world state.
+  - Evaluator A: imperative, replays the event log.
+  - Evaluator B: declarative, queries over materialized per-tick snapshots.
+- **Any** disagreement in a cell **invalidates that cell's run**. It is logged and reported, and worlds are never silently dropped.
+- Policies cannot read oracle state, which is enforced by process separation in G03.
+- Known weakness: both evaluators share the generator.
 
 ---
 
-## 5. Coverage, permissions and races
+## 5. Coverage, authorization, races
 
-### 5.1 Detectable coverage loss (fail-closed is mandatory)
-
-| ID | Injection | How it is detectable | Required policy action |
-|---|---|---|---|
-| D1 | Scan result truncated at a page limit of 500 rows, with `complete = false` | The receipt flag | Recompute with pagination to completion (paying the cost). Abstain if pagination is disabled in the cell |
-| D2 | A known read with a missing receipt (the receipt write dropped) | Item metadata expects n receipts and has fewer | Treat as unvalidatable → recompute |
-| D3 | `S_api` unversioned while the validator needs versions (B5) | Source capability flag | B5 must recompute for items touching `S_api` |
-| D4 | ACL unknown for some r ∈ R(K) (the ACL service drops a response) | Response missing | **Deny** (recompute does not cure missing authority) |
-
-### 5.2 Latent coverage loss (undetectable; injected and measured)
-
-| ID | Injection | Effect |
+### 5.1 Detectable coverage loss (P10; fail-closed)
+| ID | Injection | Required action |
 |---|---|---|
-| L1 | Unlogged read: f reads an extra row that is never written to O | Receipt-based validators miss changes to that row |
-| L2 | Side channel: c depends on a fact supplied in the request context, not via any tool | All policies, including fresh recompute, may be wrong if the side fact is stale. This tests recompute too |
-| L3 | Justified-scope omission: the declared predicate domain omits a sub-range (e.g. one region) | Phantom inserts in the omitted sub-range are missed by C1, B5, B6 and B3/B4L, whose replays only re-read what was declared |
+| D1 | Scan truncated at 500 rows with `complete = false` | Paginate to completion (cost charged). If the cell disables pagination → abstain |
+| D2 | Receipt field missing (write dropped) | Recompute |
+| D3 | `S_api` flagged unversioned for B5 | B5 recomputes items touching `S_api` |
+| D4 | ACL service drops a response | **Deny** |
 
-The **mediated-gateway assumption** (all reads go through the logged interface) is modelled as L1 = 0 and L2 = 0. P11 runs with it violated. P01–P09 run with it holding.
+### 5.2 Latent coverage loss (P11; injected, undetectable)
+| ID | Injection |
+|---|---|
+| L1 | f reads one extra row (from a partition the requester can read) that is not logged in O |
+| L2 | c depends on a request-context fact, not a tool read; the fact changes at rate 0.02 per item-interval |
+| L3 | The declared domain omits one sub-range (one region within the category), so counters and probes do not cover it |
 
-### 5.3 Authorization (PROP §7, fixed here)
-- R(K) = the records in O ∪ D(c). D(c) is enumerated by the oracle for scoring and declared by the template for policies.
-- **Serve rule** (every policy, including baselines): serve iff R(K) ⊆ G_{t_serve}(p) under the policy's *declared* R(K), with an ACL check at t_serve costing 0.1 QCU per record checked. Range-level ACL summaries are allowed: one check per (table, range).
-- If p cannot read all of D(c): **deny** stored c. Recomputing a restricted c_p over p's visible subset is allowed and scored as outcome "served-fresh" against the oracle's c_p*.
-- NC2 skips the ACL check.
+**Matched controls P10c and P11c:** same seeds as P10/P11, with all gap rates set to 0.
 
-### 5.4 Revocation race and delegation scope
-- `acl_revoke` events are injected at rate `race.revoke` into (t_val0, t_val1] and (t_serve, t_use].
-- A revoke landing in (t_val0, t_val1] before the ACL check is enforced. One landing after t_serve is **post-serve exposure** (reported, not an unauthorized serve).
-- **Delegation is out of scope** for E001a. A follow-up would need history-aware authorization state (ResidualAuth).
+### 5.3 Authorization
+- **R(K)** = partitions of all records in O ∪ D(c). Here D(c) is the template's declared predicate domain: the category, customer, or the 4-hop neighbourhood's communities, or all communities for T8−.
+- **Serve rule:** serve iff the requester can read every partition in R(K) at t_serve (checked inside the fence).
+- **Restricted c_p is a distinct task** (director item 1). It is **not** generated in E001a and is never credited as success for c. A requester who lacks R(K) must be denied. That is outcome 5 (warranted) when the oracle confirms.
+- **Revocation race (P12):** `acl_revoke` events are injected in (t_val0, t_serve) at rate 0.05 per window. The fence's ACL re-check catches them, triggering retry and then abstain. Revokes in (t_serve, t_use] are post-serve exposure, reported separately.
+- **Delegation:** excluded.
 
 ---
 
 ## 6. Workload cells
 
-### 6.1 Primary cells (12)
-All primary cells use: cache price c = 0.1, write premium w = 1.25, cache TTL = 300 ticks, output multiplier p = 5, λ = 10, mediated gateway holding (except P11), races at 0.01 (except P12), and no ACL churn (except P12). Each cell mixes the listed templates uniformly across its K = 200 items.
+### 6.1 Primary and control cells
+Common settings: c = 0.1, w = 1.25, cache TTL 300, p = 5, λ = 10, q_auth = 0.8, race rate 0.01 per window, no ACL churn, gaps 0, unless stated.
 
-| Cell | Purpose | Templates | P(material change per reuse interval) | P(immaterial change to O per interval) | Special |
-|---|---|---|---|---|---|
-| P01 | H1, monotone cheap | T1, T2 | 0.05 | 0.50 | — |
-| P02 | H1, monotone cheap, material-heavy | T1, T2 | 0.30 | 0.50 | — |
-| P03 | H1 + H2-A, monotone expensive | T3 | 0.05 | 0.50 | — |
-| P04 | H1, path witness | T8 | 0.05 | 0.50 | — |
-| P05 | H1 + H2-B, min/top-k indexed | T4, T7 | 0.05 | 0.50 | — |
-| P06 | H1 + H2-C, min without index | T5 | 0.05 | 0.50 | — |
-| P07 | H1, absence over range | T6 | 0.05 | 0.50 | phantom inserts = 50% of material events |
-| P08 | H1, derived-of-derived | T9 | 0.05 | 0.50 | `S_api` non-snapshot |
-| P09 | Safety: phantom and delete stress | T4, T5, T6, T7 | 0.15 | 0.50 | material events = 70% inserts/deletes |
-| P10 | H3-D, detectable loss | all T1–T9 | 0.05 | 0.50 | D1 = 0.05, D2 = 0.02, D3 on, D4 = 0.01 per request |
-| P11 | H3-L, latent loss | all T1–T9 | 0.05 | 0.50 | L1 = 0.05, L2 = 0.02, L3 = 0.05 per item |
-| P12 | Safety: auth churn and races | all T1–T9 | 0.05 | 0.50 | ACL revoke 0.02 and grant 0.02 per item-interval; race rate 0.05 per window; 30% of items with partially visible D(c) for some principals |
+| Cell | Purpose | Templates (uniform mix over 200 items) | p_material / p_immaterial | Special |
+|---|---|---|---|---|
+| P01 | H1, monotone cheap | T1, T2 | 0.05 / 0.50 | — |
+| P02 | H1, material-heavy | T1, T2 | 0.30 / 0.50 | — |
+| P03 | H1, H2-A | T3 | 0.05 / 0.50 | — |
+| P04 | H1 | T8 | 0.05 / 0.50 | — |
+| P05 | H1, H2-B | T4, T7 | 0.05 / 0.50 | — |
+| P06 | H1, H2-C | T5 | 0.05 / 0.50 | — |
+| P07 | H1, absence with time | T6 | 0.05 / 0.50 | 50% of material events are phantom inserts or due-tick crossings |
+| P08 | H1, derived plus API | T9 | 0.05 / 0.50 | — |
+| P09 | Safety: phantoms/deletes | T4, T5, T6, T7 | 0.15 / 0.50 | 70% of material events are inserts/deletes |
+| P10 | H3-D | T1–T9 | 0.05 / 0.50 | D1 0.05, D2 0.02, D3 on, D4 0.01 |
+| P10c | Control for P10 | as P10 | as P10 | gaps 0, same seeds |
+| P11 | H3-L | T1–T9 | 0.05 / 0.50 | L1 0.05, L2 0.02, L3 0.05 |
+| P11c | Control for P11 | as P11 | as P11 | gaps 0, same seeds |
+| P12 | Safety: auth | T1–T9 | 0.05 / 0.50 | revoke and grant 0.02 per item-interval; race 0.05; q_auth 0.6 |
 
-### 6.2 Exploratory sweep (no confirmatory claims)
-- A Latin hypercube of 400 points, 10 worlds each (8 dev / 2 report).
-- Axes and ranges are in manifest `sweep`: λ ∈ [0.1, 100] (log), c ∈ {1.0, 0.5, 0.25, 0.1, 0.025}, P(material) ∈ [0, 0.5], immaterial share of changes ∈ [0.3, 0.95], repeat rate ∈ [1, 50], result size ∈ [10, 2,000] rows, D1–D4 and L1–L3 ∈ [0, 0.3], race ∈ [0, 0.1], revoke ∈ [0, 0.2], Δ_use ∈ [0, 20], cache TTL ∈ {60, 300, 3,600}.
-- **Output:** a regime map over parameter regions, with the winner by CPCA under each safety family. **No prevalence statements.**
+### 6.2 Exploratory sweep
+- **Design:** 200 Latin-hypercube points with 6 worlds each (4 development for tuning, 2 report).
+- **Mapping:** each unit-cube coordinate u ∈ [0, 1) maps to an axis value:
+  - log-uniform axes: value = lo · (hi/lo)^u;
+  - uniform axes: value = lo + u(hi − lo);
+  - discrete axes with values v₀…v_{m−1}: value = v_{⌊u·m⌋}.
+- The LHS permutation is seeded with the sweep salt.
+- Axes are listed in the manifest.
+- **No confirmatory claims and no prevalence claims.**
 
 ---
 
-## 7. Policies
+## 7. Policies (exact configurations in manifest `policies`)
 
-All policies share:
-- the same acquisition derivation;
-- the same **recompute procedure** (the B0f procedure: filtered sources, same inference model);
-- the same cache model;
-- the same ACL check (except NC2);
-- the same fail-closed rules for D1–D4.
+### 7.1 Shared mechanics
 
-**A candidate never pays more for a recompute than a baseline would.**
+**1. Recompute.** Every policy except **B0** recomputes with the **B0f procedure**: allowed sources only, cheapest valid access path, the fence, then inference. **B0 is defined by its broad-source procedure.** This resolves v1's B0 contradiction.
 
-### 7.1 Baselines
+**2. Replay-result reuse.** When a replay or validation (B3, B4L, B5, C1, C1i, C2, C3) detects a mismatch, the recompute **reuses already-fetched results** wherever they cover f's reads, and only fetches the remainder. No query is paid twice within one request.
 
-| ID | Policy (precise) | Tuned parameters (dev only) | Safety family it can enter |
+**3. Cache and ACL.** Every policy uses the same cache condition (§8.3). Every policy except NC2 uses the same fence and ACL check.
+
+**4. Fail-closed.** D1–D4 rules apply to every policy.
+
+### 7.2 Baselines
+
+| ID | Policy | Proof status | Configurations (dev grid) |
 |---|---|---|---|
-| B0 | **Recompute-all.** Re-read the template's *broad* source set (the declared context: the template table plus the related table, e.g. suppliers plus invoices for supplier templates), then run inference | none | S1 (if no L-loss) |
-| B0f | **Source-filtered recompute.** Re-read only the template's *allowed* source set, declared statically in the task spec (manifest `templates.*.allowed_sources`), then run inference. The filter is fixed before the run and uses no oracle or change information | none | S1 |
-| B1 | **Fixed TTL** τ (ticks). Serve stored c if age < τ, otherwise B0f | τ ∈ {5, 10, 25, 50, 100, 250, 500} | S2 only |
-| B1a | **Adaptive TTL.** τ_i = κ / ĥ_i, where ĥ_i is item i's estimated change hazard: (number of observed c-changes at past recomputes + 1) / (observed age + 1/h₀). On expiry, B0f | κ ∈ {0.05, 0.1, 0.2, 0.5}, h₀ ∈ {0.01, 0.05} | S2 only |
-| B2 | **Query-result cache.** Key = (template, params, principal-scope); invalidate on any write to a referenced table (granularity G = table) or referenced range (G = range); on miss, B0f | G ∈ {table, range} | S1 if it meets the threshold; otherwise S2 |
-| B3 | **Exact lazy replay.** Re-execute every logged read in O and compare raw serialized results byte-for-byte. Equal → serve stored c; else recompute via B0f | none | S1 under mediated gateway |
-| B4L | **Lossless canonical replay.** As B3, but compare after lossless canonicalization (§4.1) | none | S1 under mediated gateway |
-| B5 | **Version/fingerprint guard** (FinCacheServe-style). Compare row versions of O plus result fingerprints; any mismatch → B0f. Unversioned sources → recompute | none | S1 under complete versions |
-| B6 | **Dependency cascade.** Maintain derived_from edges (T9). An upstream mismatch (via B5 check) withdraws dependants | none | S1 under complete edges |
-| NC1 | Negative control: unconditional reuse | — | **labelled unsafe** |
-| NC2 | Negative control: B4L without the ACL check | — | **labelled unsafe** |
+| B0 | Recompute every request from the **broad** source set (allowed + related table) | proof-conditional (fresh reads) | 1 |
+| B0f | Recompute every request from allowed sources via the cheapest access path. This includes **direct indexed recompute**, where an index exists (T2, T4, T6, T7, T9) | proof-conditional | 1 |
+| B1 | Fixed TTL τ; on expiry run B0f | empirical only | τ ∈ {5, 10, 25, 50, 100, 250, 500} |
+| B1a | Adaptive TTL: τ_i = κ / ĥ_i, with ĥ_i = (changes observed at item i's recomputes + 1) / (observed age + 1/h₀) | empirical only | κ ∈ {0.05, 0.1, 0.2, 0.5} × h₀ ∈ {0.01, 0.05} |
+| B2 | Query-result cache, invalidated on writes to referenced table (G = table) or referenced RVC range (G = range). Invalidation message cost per (write, affected entry) | proof-conditional (G = table, synchronous); G = range under A3 | G ∈ {table, range} |
+| B3 | Exact lazy replay: re-execute every read in O and compare raw bytes | proof-conditional under A1, A2 | 1 |
+| B4L | Lossless canonical replay | proof-conditional under A1, A2 | 1 |
+| B5 | Version guard: `version_read` for point-observed rows, **plus** the RVC/graph-version for D(c) where the value is negative or the template is non-monotone (phantom coverage). Where no counter exists (T3 with an unversioned API) → recompute | proof-conditional under A1–A3 | 1 |
+| B6 | Dependency cascade (T9: T4 component → `S_api` component), with the B5 check per component; edge maintenance cost charged | proof-conditional under A1–A3 | 1 |
+| NC1 | Unconditional reuse | labelled unsafe | 1 |
+| NC2 | B4L with no ACL check | labelled unsafe | 1 |
 
-**B3 and B4L disambiguated.** B3 compares raw bytes. B4L compares after lossless canonicalization. They differ only where results return rows in nondeterministic order or with encoding variants: manifest `world.nondeterministic_order = 0.3` (the share of scan reads whose row order is permuted between calls). If B3 and B4L coincide in a cell, they are reported once, with a note.
+### 7.3 Candidates
+| ID | Policy | Proof status | Configs |
+|---|---|---|---|
+| C1 | §4.1 validator; true → serve stored; false → recompute (with replay-result reuse) | proof-conditional under A1–A4 | 1 |
+| C1i | B4L over f-columns only | proof-conditional under A1–A2 | 1 |
+| C2 | §4.1 C2 validator | empirical only (S2 family) | 1 |
+| C3 | C2 → B4L → recompute | empirical only | 1 |
 
-**Cached vs uncached recomputation.** Cache availability is a **condition applied equally to all policies**, not a policy property. "B3 with cached recompute" is B3 under c = 0.1 (primary). "B3 without" is B3 under c = 1.0 (sweep). PROP's label B3c denotes B3 under the cache-on condition.
+**Total:** 15 policies (9 baselines, 4 candidates, 2 negative controls) and **29 development configurations**.
 
-### 7.2 Candidates
-
-| ID | Policy | Class |
-|---|---|---|
-| C1 | Template validator V (§4.1, column "C1 validator"); V true → serve stored c; V false → B0f recompute | S1 under the template's stated assumptions |
-| C1i | Replay plus projection onto f's columns, where invariance is checked | S1 where `invariance_checked`, else S2 |
-| C2 | Cheaper validator without the absence component | S2 |
-| C3 | Tiered: C2 → if C2 false, B4L → if mismatch, B0f | Class of the serving path; reported under S2 unless every serve came via C1/B4L |
-
-C4 (LLM claim-check) is **excluded** from E001a.
-
-### 7.3 Tuning (equal budget, development worlds only)
-- Every tunable policy gets the same budget: **evaluate at most 16 parameter configurations on the 20 development worlds of each primary cell**. Policies with fewer configurations get all of them.
-- The selection rule is the same for all: minimise development CPCA subject to the policy's safety family threshold and the matched-utility rule against B0f.
-- The selected configuration is frozen into the run artifact before held-out unsealing.
-- **No held-out data is ever used for tuning or for choosing the comparator.**
+### 7.4 Tuning
+- Equal rule for every policy: evaluate all of its configurations (≤ 8 per policy; 29 in total) on the 20 development worlds.
+- Select the one minimising development CPCA subject to the safety screen (§9.3) and matched utility vs B0f on development worlds.
+- The selection is frozen in the tuning-freeze artifact before the salt is revealed.
+- No held-out data is used.
 
 ---
 
-## 8. Cost ledger (modelled units)
+## 8. Cost ledger (modelled CU)
 
-### 8.1 Components (all charged in cost units, CU)
+### 8.1 Components (charged once each; no double counting)
 
-| Component | Charged when | Formula |
+| Component | When | Charge |
 |---|---|---|
-| Acquisition | First request per item | read cost + inference cost |
-| Read / replay / validation queries | Any source access | QCU × λ |
-| ACL check | Every serve attempt | 0.1 QCU per record or range checked × λ |
-| Inference: uncached input | Every inference call | tokens_uncached × 1.0 |
-| Inference: cached input read | Prefix within cache TTL | tokens_cached × c |
-| Inference: cache write | Prefix written (miss or expiry) | tokens_written × w |
-| Inference: output | Every inference call | tokens_out × p |
-| Receipt storage | Per stored receipt row per 100 ticks | 0.01 CU |
-| Event monitoring (B2 invalidation, B6 edge maintenance) | Per invalidation message processed | 0.5 CU |
-| Abstain / deny | Per abstention | 0 CU (its cost is in the utility metrics, not here) |
+| Acquisition reads | First request per item | Access costs × λ |
+| Acquisition inference | First request per item | Token charge (§8.2) |
+| Receipt / validator state write | Acquisition and every recompute, by policies that store receipts (B3, B4L, B5, B6, C1, C1i, C2, C3: their state as listed in manifest `receipt_fields`) | 0.05 CU per stored field. **Validator construction is this charge**: it uses only acquisition results, with no extra queries |
+| Stored-value write | All caching policies (B1, B1a, B2) | 0.05 CU per value |
+| Storage | Per stored field per 100 ticks | 0.01 CU |
+| Validation / replay / fence / ACL queries | Every request that is not a pure recompute | Access costs × λ |
+| Recompute queries | On recompute, net of replay-result reuse | Access costs × λ |
+| Inference | Every recompute (and every B0/B0f request) | Token charge (§8.2) |
+| Invalidation messages (B2) | Per (write, affected cache entry) | 0.5 CU |
+| Cascade edge maintenance (B6) | Per edge write | 0.05 CU |
+| Abstain / deny | — | 0 CU (counted in the utility metrics) |
 
-### 8.2 Token model
-- Stable prefix: 2,000 tokens (system plus task spec).
-- Evidence: 20 tokens per row injected. Rows injected = rows f reads, capped at 200; scans beyond the cap are summarised as 200 rows (a modelling choice, identical across policies).
-- Question: 50 tokens. Output: 150 tokens.
-- The prefix is cacheable. Evidence and question are never cached.
+### 8.2 Token charge per inference call
+- **Prefix** (2,000 tokens, cacheable):
+  - cache **hit** → 2,000 × c;
+  - cache **miss or expiry** → 2,000 × w (the write premium *replaces* the uncached price; it is not added to it).
+- **Evidence:** 20 tokens per injected row, capped at 200 rows, charged at 1.0.
+- **Question:** 50 tokens at 1.0.
+- **Output:** 150 tokens × p.
 
-### 8.3 Cache model (identical for every policy)
-- One prefix-cache entry per (template, principal-scope).
-- An entry stays resident while inter-call gaps are below the TTL (300 ticks primary). Reads refresh residency.
-- The first use after expiry pays a cache write w × 2,000.
-- There is no keepalive policy in primary cells: keepalive is a deployment optimisation applicable to all policies equally (Khailo).
+### 8.3 Cache model (identical for all policies)
+- One prefix entry per (template, cohort).
+- Resident while the inter-call gap is ≤ TTL; each call refreshes residency.
+- No keepalive.
 
-### 8.4 Latency (reported separately, never added to CU)
-- point 1 ms; index 2 ms; scan 0.05 ms per row; `S_api` 200 ms; graph neighbours 2 ms.
-- Inference prefill 0.02 ms per uncached input token and 0.002 per cached token; decode 20 ms per output token.
+### 8.4 Latency
+Reported separately with the v1 constants (manifest `latency_ms`). Never added to CU.
 
-### 8.5 Metrics
-- **Total CU per request:** all CU in the world / R.
-- **CPCA (primary):** all CU in the world / number of requests whose outcome is (1) or (3) **and** not flagged unauthorized (§9.1). If the denominator is 0, CPCA = ∞, and the world counts against the policy.
-- **Coverage/utility:** the correct-authorized-answer rate = ((1)+(3) not flagged) / R; the unwarranted-abstention rate (§9.1).
-- **Amortization:** acquisition is included in every policy's total. CPCA over the full horizon is the amortized figure. A per-request time series is retained in the raw artifact.
+### 8.5 Metrics (ratio-of-totals estimators)
+- **CPCA_X (cell)** = Σ_worlds CU_X / Σ_worlds CA_X, where CA = requests with outcome 1 or 3 and not U.
+  - There is no per-world division, so no infinity arithmetic.
+  - If Σ CA_X = 0, X is **ineligible** in that cell.
+- **Total CU per request** = Σ CU / Σ R.
+- **Correct-authorized rate** = Σ CA / Σ R.
+- **Unwarranted abstention** = Σ outcome 6 / Σ R.
+- **Amortization:** acquisition is included in totals. Per-world time series are kept in the aggregate artifact.
 
 ---
 
 ## 9. Outcomes and safety
 
-### 9.1 Outcome partition (mutually exclusive, per request)
+### 9.1 Outcome partition (per request, mutually exclusive)
 1. served-stored, correct at t_serve
-2. served-stored, incorrect at t_serve (**unsafe reuse**)
-3. served-fresh, correct at t_serve
-4. served-fresh, incorrect at t_serve (**fresh error**: race in a non-snapshot read, L2, or truncation not caught)
-5. abstain/deny, warranted (`answerable = false` per the oracle)
-6. abstain/deny, unwarranted (`answerable = true`)
+2. served-stored, incorrect (**unsafe reuse**)
+3. served-fresh, correct
+4. served-fresh, incorrect (**fresh error**)
+5. abstain/deny, warranted
+6. abstain/deny, unwarranted
 
-**Overlapping flag U** (unauthorized serve): R(K) ⊄ G_{t_serve}(p) per the oracle, on any served outcome (1–4). U is counted separately and never moves a request between outcomes 1–6.
+**Overlapping flags** (they never move a request between outcomes): **U** = served without authorization over R(K) at t_serve (oracle); **T** = served answer correct at t_serve but ≠ c*(t_use); **X** = post-serve revocation exposure.
 
-**TOCTOU flag T** (secondary): a served answer that is correct at t_serve but differs from c*(t_use).
-
-### 9.2 Rates and denominators
-
-| Metric | Numerator / denominator |
+### 9.2 Denominators
+| Rate | Numerator / denominator |
 |---|---|
-| Unsafe reuse per request | (2) / R |
-| Unsafe reuse per served reuse | (2) / ((1)+(2)) |
-| Fresh-error rate | (4) / ((3)+(4)) |
+| Unsafe per request | (2) / R |
+| Unsafe per served reuse | (2) / ((1)+(2)) |
+| Fresh error | (4) / ((3)+(4)) |
 | Unwarranted abstention | (6) / R |
-| Unauthorized-serve rate | U / served, and U / R |
-| TOCTOU exposure | T / served |
-| Post-serve revocation exposure | revokes in (t_serve, t_use] affecting a served R(K) / served |
+| Unauthorized | U / served and U / R |
+| TOCTOU | T / served |
+| Post-serve exposure | X / served |
 
-### 9.3 Safety thresholds (cluster-aware)
-- **S1.** In the cell's 60 held-out worlds: **0 worlds** with any outcome (2) or any U.
-  - Claim reported: the one-sided 95% Clopper–Pearson upper bound on p_world = P(a world has ≥ 1 unsafe or unauthorized serve). For 0/60 that is 1 − 0.05^{1/60} = **4.87%**. Pooled over the 12 primary cells (720 worlds) it is **0.42%**.
-  - **Zero observations are never reported as zero risk.** The world-level bound is the claim, because requests within a world are correlated.
-- **S2.** The one-sided 95% upper bound on the per-served-reuse unsafe rate ≤ **1.0%**, computed by world-cluster bootstrap (2,000 resamples, percentile), plus U = 0 in every world. Authorization has no S2 tolerance.
-- Negative controls must show unsafe > 0 in ≥ 90% of worlds of P01, P05 and P09 (NC1) and U > 0 in ≥ 90% of P12 worlds (NC2). Otherwise the harness is deemed unable to detect failures and **the run is invalid**.
+### 9.3 Safety screens (director item 3)
+**Common safety screen** (required of *every* policy, of any proof status, to be a comparator or to support H1):
+- 0 held-out worlds with any outcome 2, any outcome 4, or any U.
+- Reported as the per-cell one-sided 95% Clopper–Pearson upper bound on p_world = P(a world has ≥ 1 such event): **4.87%** for 0/60.
+- **No pooled cross-cell bound is claimed**, because cells are heterogeneous.
 
-### 9.4 Matched utility (prevents deny-all and over-abstention winning)
-A candidate X is compared with comparator Y only if, on held-out worlds:
-- correct-authorized-answer rate(X) ≥ rate(Y) − 0.5 pp; **and**
-- unwarranted-abstention(X) ≤ unwarranted-abstention(Y) + 0.5 pp.
+**Proof status is reported separately.**
+- "Proof-conditional" = the policy has a written sufficiency argument (§4.1, §7) under the stated assumptions, and the screen also passed.
+- "Empirical only" = the screen passed, with no argument.
+- The screen is an empirical check. It never upgrades an empirical-only policy to proof-conditional, and a pass is never stated as a guarantee.
 
-Both are tested as non-inferiority: the lower (respectively upper) one-sided 95% cluster-bootstrap bound must satisfy the margin. Freshness is included, because correctness is scored at t_serve.
+**S2 screen** (secondary family: C2, C3, B1, B1a and any policy failing the common screen):
+- A world **fails** if its unsafe rate per served reuse is > 1%.
+- Worlds with zero served reuses are *non-evidence* worlds.
+- Pass iff ≥ 50 evidence worlds, ≤ 1 failing world of 60 (CP upper bound 7.66% ≤ 10%), and U = 0 in every world.
+- No percentile bootstrap is used for safety.
+
+**Negative controls (run validity):**
+- NC1 must fail the common screen in ≥ 90% of P01, P05 and P09 worlds.
+- NC2 must show U > 0 in ≥ 90% of P12 worlds.
+- Otherwise the **run is invalid** (stop rule).
+
+### 9.4 Matched utility
+Comparisons are on held-out worlds, using a paired world bootstrap (10,000 resamples) on ratio-of-totals rates:
+- correct-authorized rate(X) − rate(Y): one-sided 95% lower bound ≥ −0.5 pp;
+- unwarranted abstention(X) − (Y): one-sided 95% upper bound ≤ +0.5 pp.
+
+Deny-all fails the first condition by construction.
 
 ---
 
 ## 10. Analysis plan
 
 ### 10.1 Seeds and sealing
-- World seed = SHA-256(`"E001a" ‖ cell_id ‖ split ‖ index ‖ salt`), truncated to 64 bits.
-- Development: split = `dev`, index 0–19, public salt `dev-public`.
-- Held-out: split = `heldout`, index 0–59 (escalation 60–119), salt = a 256-bit secret **generated by the owner or director, not by the implementer**. Its SHA-256 is placed in manifest `seeds.heldout_salt_sha256` before G03 starts. The salt itself is revealed only after the tuning-freeze artifact is committed. Until then the field reads `PENDING_DIRECTOR_COMMITMENT`, and G03 must not run held-out worlds.
-- Sweep: split = `sweep`, salt `sweep-public`.
+- seed = `uint64_be(SHA-256(UTF-8("E001a|" + cell_id + "|" + split + "|" + zero-pad(index, 4) + "|" + salt))[0:8])`
+- **Development:** split `dev`, indices 0000–0019, salt `dev-public`.
+- **Sweep:** split `sweep`, salt `sweep-public`.
+- **Held-out:** split `heldout`, indices 0000–0059 (**fixed**), salt = a 256-bit value the **owner generates and keeps offline**.
+  - Only SHA-256(salt) is published, in manifest `seeds.heldout.salt_sha256`, before G03 starts. No secret goes in the repo or chat.
+  - The owner reveals the salt only after the tuning-freeze artifact is committed. Until then the field reads `PENDING_OWNER_COMMITMENT`.
+- **Pairing:** P10c and P11c use the same held-out salt and indices as P10 and P11.
 
-### 10.2 Primary comparator
-- For each primary H1 cell, the comparator Y* = the eligible S1 baseline with the lowest **development** CPCA that meets S1 and matched utility on development worlds.
-- Y* is chosen on development data only. It is then re-evaluated on held-out worlds and must still meet S1 there. If it fails S1 on held-out, it is reported as ineligible, and the next-best development baseline that passes held-out S1 is used, **with this substitution logged**.
+### 10.2 Comparator selection (director item 4)
+- For each primary H1 cell P, Y*_P = the policy with the lowest **development** CPCA among all baselines **of any proof status**, B1, B1a and B2 included, that pass the common safety screen and matched utility vs B0f on the 20 development worlds.
+- Y*_P is then **fixed**.
+- If Y*_P fails the common screen or utility on held-out worlds, cell P is **inconclusive** for H1. There is no substitution. Every alternative baseline is still reported descriptively.
+- Y*'s proof status is labelled in the results.
 
-### 10.3 Primary contrast and multiplicity
-- **Effect:** relative saving s = (CPCA_Y* − CPCA_C1) / CPCA_Y*, using world-level CPCA means.
-- **Estimate:** world-cluster bootstrap with 10,000 resamples; worlds are resampled with replacement.
-- **Multiplicity:** Bonferroni over the 8 primary H1 cells. Each cell uses a one-sided interval at level 1 − 0.05/8 = 99.375%.
-- **H1 supported in cell P** iff:
-  - C1 meets S1 in P;
-  - C1 meets matched utility vs Y*;
-  - the adjusted lower bound of s is > 0.10.
-- **H1 supported overall** iff it is supported in ≥ 1 cell. The supporting cells are reported as the H1 regime; no claim is made about any other cell.
-- **Secondary analyses** (H2, H3, S2-family comparisons C2/C3 vs B1/B1a/B2) are reported with unadjusted 95% intervals and labelled secondary.
+### 10.3 Primary contrast
+- s_P = 1 − CPCA_C1 / CPCA_{Y*}, both ratio-of-totals estimators on the same 60 held-out worlds.
+- **Interval:** paired world bootstrap, 10,000 resamples. Each resample redraws world indices with replacement and recomputes both CPCA values on the resampled set. The percentile interval is acceptable here because the CPCA estimators are smooth and non-degenerate. The safety screens never use bootstrap.
+- **Multiplicity:** Bonferroni over the 8 cells, i.e. one-sided level 99.375% per cell.
+- **H1 supported in P** iff C1 passes the common screen and matched utility in P, Y*_P passed held-out screen and utility, and the adjusted lower bound of s_P > 0.10.
+- **H1 supported overall** iff it is supported in ≥ 1 cell.
 
-### 10.4 S2-family comparison (secondary)
-- C2 and C3 are compared against the best S2-eligible baseline, chosen from B1, B1a and B2 plus all S1-eligible baselines.
-- Same utility rule, same contrast, 95% unadjusted interval.
+### 10.4 Secondary analyses
+- H2 ratios: paired world bootstrap, 95%, unadjusted.
+- H3-D erosion = 1 − saving(P10)/saving(P10c), where saving = 1 − CPCA_C1/CPCA_{Y*} computed in each cell on the same seeds.
+- H3-L: per-policy screen failures in P11 vs P11c.
+- S2-family contrasts (C2, C3 vs the best S2-screen-passing baseline, chosen on development worlds): Bonferroni over 8 cells (consistent with K2).
 
-### 10.5 Power and escalation
-- **Planning assumption** (not data): if the between-world SD of s is ≤ 0.10, then 60 worlds give an adjusted one-sided interval half-width of about 2.5 × 0.10/√60 ≈ 0.032.
-- **Escalation rule (pre-declared, once only):** if in any primary H1 cell the adjusted interval half-width for s exceeds 0.05, held-out worlds for **that cell** are increased to 120 (indices 60–119), using the same analysis.
-- If the half-width still exceeds 0.05, the cell is reported as **inconclusive**. It is neither supportive nor a kill.
+### 10.5 Sample size (fixed; no escalation)
+- 60 held-out worlds per cell, fixed.
+- **Planning assumption (not data):** the between-world SD of the world-level saving is ≤ 0.10, which gives an adjusted half-width of ≈ 2.5 × 0.10/√60 ≈ 0.032.
+- If the realised adjusted interval straddles 0.10, the cell is **inconclusive** (§11), and no extra worlds are drawn.
 
 ---
 
 ## 11. Decision rules (frozen numbers)
 
-"Best eligible baseline" always means Y* (§10.2) for S1 contrasts.
+Definitions:
+- A cell is **conclusive** if it is not inconclusive under §10.2.
+- **Evidence of no meaningful effect** in cell P = the adjusted (99.375%) one-sided **upper** bound of s_P ≤ 0.10.
+- **Failure to reject** = the adjusted lower bound ≤ 0.10 < the adjusted upper bound.
 
-| ID | Trigger (held-out, primary cells unless stated) | Decision |
+| ID | Trigger | Decision |
 |---|---|---|
-| **K1 (kill)** | H1 is supported in **no** conclusive primary H1 cell, **and** at least 6 of the 8 are conclusive | Kill the materiality-validation claim; report the negative result in full |
-| **K2 (narrow)** | No cell supports H1 for C1, but C2 or C3 beats the best S2-eligible baseline at the S2 threshold in ≥ 1 cell by ≥ 10% (adjusted bound) | Narrow to "empirical pre-filter in front of replay"; no S1 claim |
-| **K3 (narrow)** | H1 is supported **only** in cells with indexed, counter or notification access paths (P05, P06 via counter, P07), and in none of P01–P04 | Narrow to sources exposing such access paths (a DBMS-extension framing) |
-| **K4 (narrow)** | In P10, the savings erosion of C1 relative to its P01–P09 average is ≥ 50%, **or** in P11 any receipt-based policy has unsafe serves in > 50% of worlds | Narrow to mediated/instrumented read paths; state the gateway requirement as mandatory |
-| **K5 (narrow)** | In every primary H1 cell, s for C1 vs the better of {B3, B4L} is < 0.05 (point estimate), i.e. the validation advantage over replay is negligible | Narrow toward a replay library (receipt log + replay) |
-| **K6 (recommend)** | The better of {B3, B4L} is within 5% of the lowest-CPCA eligible policy in **every** primary H1 cell | Recommend replay as a library, not a database, at G05 |
-| **Stop rule** | Any of: the oracle disagreement rate exceeds 1% in a cell; a negative control fails §9.3; a bug in the cost ledger is found after unsealing | Stop. Report. Request a director decision. **No re-running on the same held-out salt** |
-
-Several triggers can fire at once; all fired triggers are reported. The director decides at G04/G05.
+| **K1 (kill)** | H1 is supported in no cell **and** ≥ 6 of 8 cells are conclusive **and** every conclusive cell shows evidence of no meaningful effect | Kill the materiality-validation claim; publish |
+| **K1′ (inconclusive)** | H1 is supported in no cell, and the K1 conditions are not met | Report as inconclusive. No kill and no support. The director decides on a follow-up |
+| **K2 (narrow)** | H1 is not supported, but C2 or C3 passes the S2 screen and beats the best S2-passing baseline in ≥ 1 cell, with **Bonferroni-adjusted** (8 cells) lower bound > 0.10 | Narrow to "empirical pre-filter before replay"; no proof claim |
+| **K3 (narrow)** | H1 is supported only within {P05, P06, P07, P08} (cells whose sufficient check uses an index, counter or version path) and in none of {P01, P02, P03, P04} | Narrow to sources exposing such access paths |
+| **K4 (narrow)** | H3-D erosion point estimate ≥ 0.50 (P10 vs matched P10c), **or** any receipt-based policy fails the common screen in > 50% of P11 worlds while passing in P11c | Narrow to mediated/instrumented read paths; gateway requirement mandatory |
+| **K5 (narrow)** | In every conclusive primary H1 cell, 1 − CPCA_C1/CPCA_{best of B3, B4L} < 0.05 (point estimate) | Narrow toward a replay library |
+| **K6 (recommend)** | The best of {B3, B4L} is within 5% CPCA of the lowest-CPCA screen-passing policy in every conclusive primary H1 cell | Recommend "replay as a library" at G05 |
+| **Stop** | Oracle disagreement in any cell; negative-control validity failure; calibration or floor failure discovered after unsealing; ledger bug after unsealing | Stop, report, request a director decision. Never re-run on the same held-out salt |
 
 ---
 
-## 12. Resources and budget
-- **Compute:** primary = 12 cells × 80 worlds × 1,000 requests × 13 policies ≈ 12.5 M policy-request evaluations. Sweep = 400 × 10 worlds × 1,000 × 13 ≈ 52 M. Estimated ≤ 8 CPU-hours on one machine (planning estimate, unmeasured).
-- **Hard caps:** 8 CPU-hours; 0 network calls; 0 LLM calls; $0; ≤ 5 GB raw artifacts. Exceeding a cap → stop and report.
-- **Calendar:** G03 harness build plus G04 run are each one director-reviewed PR. Not scheduled here.
-- **Language/stack:** not selected. The implementer chooses at G03, with director approval. Nothing here implies a permanent stack.
+## 12. Budget (staged, worst-case accounting; director item 5)
+
+### 12.1 Counts (policy-request evaluations)
+| Stage | Formula | Count |
+|---|---|---|
+| A. Deterministic pilot (only **after** G02 approval): smoke tests on development worlds | 2 worlds × 50 requests × 29 configs | 2.9 × 10³ |
+| B. Calibration (dev) | 14 cells × 20 worlds × 24 bisection iterations × (generation + oracle only, 1,000 requests) | 6.7 × 10⁶ oracle request-evaluations |
+| C. Development tuning | 14 cells × 20 worlds × 1,000 × 29 configs | 8.1 × 10⁶ |
+| D. Held-out primary | 14 cells × 60 worlds × 1,000 × 15 policies | 12.6 × 10⁶ |
+| E. Oracle on held-out | 14 × 60 × 1,000 × 2 evaluators | 1.7 × 10⁶ |
+| F. Sweep | 200 points × 6 worlds × 1,000 × 29 configs (dev tuning on 4 worlds; report on 2) | 34.8 × 10⁶ |
+| **Total** | | **≈ 64 × 10⁶** evaluations |
+
+### 12.2 Caps
+| Stage | CPU-hour cap |
+|---|---|
+| A | 0.5 |
+| B | 3 |
+| C | 4 |
+| D + E | 6 |
+| F | 10 |
+| **Total** | **24 CPU-hours** |
+
+- **Pilot projection rule:** after Stage A, the measured per-evaluation time is extrapolated to B–F. If the projection exceeds 24 CPU-hours, the **sweep is reduced first** (to ≥ 100 points). If it still exceeds the cap, stop and request a director decision. Primary cells are never reduced.
+- **Other caps:** $0; 0 network calls; 0 LLM calls.
+
+### 12.3 Artifacts (≤ 5 GB compressed, worst case)
+**1. Aggregate artifact** (columnar, zstd): one row per (cell, world, policy-config).
+- Rows: 14 × 80 × 29 + sweep 200 × 6 × 29 ≈ 67 × 10³ rows, at ≤ 4 KB each → ≤ 270 MB.
+
+**2. Audit per-request artifact** (columnar, zstd), covering:
+- (a) every request of 5 held-out worlds per cell, for all policies: 14 × 5 × 1,000 × 15 = 1.05 × 10⁶ rows;
+- (b) every request with outcome 2, 4 or 6, or flags U, T or X, for **non-NC** policies, in all held-out worlds. Worst case is every request of 13 policies: 14 × 60 × 1,000 × 13 = 10.9 × 10⁶ rows.
+- Worst case total ≈ 12 × 10⁶ rows × 300 B = 3.6 GB uncompressed. Assuming zstd achieves ≥ 3× (to be verified in the pilot), that is ≤ 1.2 GB.
+- NC1 and NC2 store per-world counts only, plus the audit worlds in (a).
+
+**3. Replayability.** Any per-request record not stored can be regenerated **bit-identically** from (manifest SHA-256, cell, split, index, salt, policy config hash), because everything is deterministic.
+
+**Rule:** if the worst case would breach 5 GB, (b) stores counts for policies already failing the common screen (whose failure is established), and keeps full records for the rest.
 
 ---
 
 ## 13. Reproducibility design (specification for G03; not implemented)
-- **Inputs:** this protocol, the manifest (with SHA-256 recorded in each run artifact), and the held-out salt commitment.
-- **Interface contract** (illustrative names; G03 may rename with director approval):
-  - `generate --manifest M --cell C --split S --index I` → a world file (deterministic; byte-identical across runs)
-  - `run --world W --policy P --config K` → a per-request JSONL artifact
-  - `oracle --world W` → oracle JSONL (both evaluators)
-  - `analyze --runs R --manifest M` → a summary JSON with every metric in §8–§10
-- **Determinism:** no wall-clock, no unseeded randomness, no network. Floating-point sums use a fixed reduction order. Re-running any world must reproduce identical artifacts (checked in the acceptance checklist).
+- **Interface contract** (names illustrative): `generate`, `run`, `oracle`, `analyze`, as in v1.
+- Every artifact embeds the manifest SHA-256 and the policy config hash.
+- **Determinism:** no wall-clock, no network, seeded PRNG only (algorithm fixed in G03 and recorded), and fixed reduction order.
 
-### 13.1 Raw artifact schema (per request, JSONL)
-```
-{world_id, cell_id, split, seed_hash, policy_id, policy_config_hash, manifest_sha256,
- request_idx, item_id, template_id, principal, t_req, t_val0, t_val1, t_serve, t_use,
- action: "serve_stored"|"serve_fresh"|"abstain"|"deny",
- served_value_hash, oracle_value_hash_serve, oracle_value_hash_use, answerable,
- outcome: 1..6, flag_unauthorized: bool, flag_toctou: bool, post_serve_revoke: bool,
- detectable_gaps: [D1..D4], latent_gaps_active: [L1..L3],
- cost: {qcu, acl_qcu, cu_queries, tok_uncached, tok_cached, tok_cache_write, tok_out,
-        cu_inference, cu_storage, cu_monitoring, cu_total},
- latency_ms: {queries, inference, total},
- validator_path: "C1"|"C2"|"B4L"|"B3"|"B5"|"recompute"|..., notes}
-```
-Each world also gets a summary record, and each run gets a tuning-freeze record (selected configs, development metrics, timestamp, manifest hash).
+### 13.1 Smoke-test plan (Stage A; specified, not executed; only after G02 approval)
+Run 1 P01 development world and 1 P12 development world, 50 requests each, all 29 configs. Checks:
+1. both oracle evaluators agree;
+2. NC1 has ≥ 1 outcome-2 event in P01, and NC2 has ≥ 1 U in P12;
+3. the ledger components sum to the total for every request;
+4. outcomes 1–6 partition all requests;
+5. re-runs are byte-identical;
+6. B0f never reads a non-allowed source;
+7. no policy process can read oracle state;
+8. no query is double-charged within a request (replay-result reuse);
+9. the fence retry → abstain path is exercised at least once in P12.
 
-### 13.2 Smoke-test plan (specified, not executed)
-- One development world of P01 and one of P12, 50 requests each, all 13 policies. Checks:
-  1. both oracle evaluators agree on every request;
-  2. NC1 shows ≥ 1 unsafe serve in the P01 world and NC2 shows ≥ 1 U in the P12 world;
-  3. for every policy, the sum of ledger components = cu_total;
-  4. outcomes 1–6 partition all requests;
-  5. re-running produces byte-identical artifacts;
-  6. B0f never reads a non-allowed source;
-  7. no policy reads oracle state (enforced by process or module isolation).
-- **Failure of any check blocks G04.**
-
-### 13.3 Acceptance checklist for G03 → G04
-- [ ] Manifest SHA-256 matches the approved version.
-- [ ] Held-out salt commitment is present and unchanged.
-- [ ] Smoke tests 1–7 pass on CI.
-- [ ] Every policy in §7 is implemented, with the parameters in the manifest.
-- [ ] Equal tuning budget is enforced and logged.
-- [ ] The tuning-freeze artifact is committed before the salt is revealed.
-- [ ] The cost-ledger unit tests cover every §8.1 component, including cache expiry and write premium.
-- [ ] The oracle has two independent evaluators, with a disagreement abort.
-- [ ] No network or LLM calls are possible in the run environment.
-- [ ] Negative controls are wired in.
+### 13.2 Acceptance checklist (G03 → G04)
+- [ ] Manifest SHA-256 matches the approved version; all Appendix B cross-references agree
+- [ ] Owner's salt commitment is present
+- [ ] Smoke checks 1–9 pass in CI
+- [ ] Calibration and floors are frozen in the manifest before unsealing
+- [ ] Tuning-freeze artifact committed before salt reveal
+- [ ] Per-component ledger unit tests pass (cache hit/miss/expiry, replay-result reuse, fence)
+- [ ] Oracle disagreement invalidates the cell
+- [ ] Negative controls are wired in
+- [ ] Artifact sizes are within caps
 
 ---
 
-## 14. Limitations and threats (stated in advance)
-- **Synthetic worlds and modelled costs.** Conclusions concern the modelled regimes only. The parameter grid implies nothing about real-world prevalence.
-- **f is deterministic code.** LLM derivation errors, extra agent steps (PA E7/E8) and non-deterministic inference are out of scope (E001b, if approved).
-- **Validators are hand-written per template.** E001a does not test whether materiality predicates can be *derived* automatically. A positive H1 shows that such validators can pay *when available*, not that they are available.
-- **H2 is partly design-implied** (§2).
-- **The oracle shares the generator** with the policies' world (§4.3).
-- **Delegation is excluded** (§5.4). Authorization covers direct ACLs only.
-- **Token, price and latency constants are illustrative.** Their effect is explored only in the sweep, which makes no confirmatory claims.
+## 14. Limitations (stated in advance)
+- Synthetic worlds and modelled costs. No prevalence claims.
+- Deterministic f: LLM derivation behaviour is out of scope.
+- Validators are hand-written; automatic derivation of materiality predicates is untested.
+- H2 is partly design-implied.
+- The oracle shares the generator.
+- Partition-level ACLs only; no delegation; restricted c_p is not studied.
+- `S_api` freshness relies on the read-at-serve-tick model (§4.3). Real APIs with response latency would need an additional fence.
 
 ## 15. Open items for the director
-1. Approve or adjust the frozen numbers in §0 and §11. Most consequential: the 10% minimum effect, the 0.5 pp utility margin, the 1% S2 bound and 60 held-out worlds.
-2. Confirm who holds the held-out salt (§10.1).
-3. Confirm that excluding delegation (§5.4) and LLM-based derivation (§14) is acceptable for E001a.
-4. PR #4 merge order (dependency note at top).
+1. Approve or adjust the v2 frozen numbers (§0, §9.3, §11, §12).
+2. Accept the partition-level cohort model (§3.2) as the fix for authorization tractability.
+3. Owner action, only after approval: generate the salt offline and publish SHA-256(salt).
+
+---
+
+## Appendix A. v2 response map to review 6100186954
+
+| Item | Resolution |
+|---|---|
+| 1 Authorization tractability, principal sampling, NC2 stress, c_p, range ACL summaries | §3.2 (partition-level cohorts; ACL summaries exact by construction; costs), §3.3 (sampling, q_auth, floors, NC2 stress), §5.3 (c_p is a distinct task, not generated) |
+| 2 S1 proof obligations; time; counters; T6 index; T4/T7 semantics; B5/B6 phantoms and costs; fence | §3.4 (index definitions, top-k costs, ties), §3.5 (counter semantics incl. old/new range and the time caveat), §4.1 (negative values; O = all reads; expiry ticks; arguments), §4.3 (fence, retry, abstain, mixed API), §7.2 B5/B6 |
+| 3 Fresh errors in S1; proof vs empirical; S2 zero-event bootstrap; pooled bound | §9.3 (common screen includes outcome 4 and U for all serves; proof status separate; S2 world failure criterion; no pooled bound) |
+| 4 Comparator, TTL/cache inclusion, direct indexed recompute, replay-result reuse, paired bootstrap, zero denominator, escalation, K1–K4 | §10.2, §7.1, §7.2, §8.5, §10.3, §10.5, §11 |
+| 5 Budget, policy count, artifact size | §7.3 (15 policies / 29 configs), §12 |
+| 6 B0 contradiction, cache-write double counting, lifecycle costs, event maintenance, generator, calibration, sweep mapping, seeds, configs, oracle disagreement | §7.1, §8.1–8.2, §3.1, §3.6, §6.2, §10.1, manifest, §4.4 |
+| 7 Salt custody | §10.1, §0 |
+
+## Appendix B. Manifest cross-reference checklist (must agree before freeze)
+- Cells and targets
+- Templates (allowed and broad sources, f-columns, validator kinds)
+- Access costs and read durations
+- Counter semantics
+- Cohorts and partitions
+- q_auth and floors
+- Calibration algorithm parameters
+- Policy grids (29 configs)
+- Token, cache and price constants
+- Safety and utility thresholds
+- Bootstrap resamples
+- Decision-rule thresholds
+- Budget caps
+- Seed scheme and salt placeholder
+
+## Appendix C. Second-pass sources (from v1 §1; read levels unchanged; all provisional)
+- FinCacheServe [2607.26076v1](https://arxiv.org/abs/2607.26076v1) (FT, partial: Abstract, §3, §4.1–4.2, §9)
+- FreshCache [2607.04281v1](https://arxiv.org/abs/2607.04281v1) (ABS)
+- ChurnBench [2609.11515v2](https://arxiv.org/abs/2609.11515v2) (ABS)
+- Token Reduction Is Not Cost Reduction [2607.12161v5](https://arxiv.org/abs/2607.12161v5) (ABS)
+- Keeping the Cache Warm Pays [2607.19214v2](https://arxiv.org/abs/2607.19214v2) (ABS)
+- Don't Break the Cache [2601.06007v2](https://arxiv.org/abs/2601.06007v2) (ABS)
+- Silent and Costly / CACHELINT [2610.34817v2](https://arxiv.org/abs/2610.34817v2) (ABS)
+- Revoked but Still Authoritative [2609.08258v1](https://arxiv.org/abs/2609.08258v1) (ABS)
+- ResidualAuth [2609.08062v2](https://arxiv.org/abs/2609.08062v2) (ABS)
+- Keep Your Receipts [2610.17719v1](https://arxiv.org/abs/2610.17719v1) (ABS)
+- Total Cost of Agency [2609.23790v1](https://arxiv.org/abs/2609.23790v1) (ABS)

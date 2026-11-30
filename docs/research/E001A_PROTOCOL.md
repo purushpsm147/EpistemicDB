@@ -2,7 +2,7 @@
 
 **Task:** PROT-01 (issue #5) · **Gate:** G02 (protocol/documentation only) · **Author:** Claude (research lead) · **Draft:** v4, 2026-11-29. It applies the bounded corrections in director review [6101756734](https://github.com/purushpsm147/EpistemicDB/pull/6#pullrequestreview-6101756734) on v3 (`c8f5886`); the v4 amendments are listed in Appendix F. v3 responded to [6101323225](https://github.com/purushpsm147/EpistemicDB/pull/6#pullrequestreview-6101323225) on v2 (`89faed9`); v2 responded to [6100186954](https://github.com/purushpsm147/EpistemicDB/pull/6#pullrequestreview-6100186954) on v1 (`6811686`). The v3 response map is Appendix D, and deterministic counterexamples are Appendix E.
 
-**Status:** submitted for director review. **Not frozen** until the director explicitly approves it. G03 (implementation), any pilot, and all experiment execution remain **blocked** until then.
+**Status (2026-11-30):** **G02 substantively accepted** by director review [6106490580](https://github.com/purushpsm147/EpistemicDB/pull/6#pullrequestreview-6106490580) on v4 (`8b15086`), together with a **binding addendum**. The accepted specification is **v4 plus that addendum**, transcribed in this errata revision (Appendix G, with inline edits marked "Addendum"). The protocol freezes once the director verifies this errata head. Formal PR merge needs independent approval under repository controls. G03 (implementation), any pilot, and all experiment execution remain **blocked** until then.
 
 **Companion file:** `docs/research/e001a_manifest.yaml` (declarative data, no implementation). Where this document and the manifest disagree, the manifest's numbers win, and the disagreement is an erratum to be fixed before freeze. Appendix B lists every cross-reference that must agree.
 
@@ -107,13 +107,13 @@ Notation:
 
 ### 3.3 Principal sampling and floors
 - For each request on item i, let A_i = the principals authorized for all of R(K_i) at generation time (§5.3).
-- Draw the requester from A_i with probability q_auth = 0.8, otherwise uniformly from the complement. If the complement is empty, draw from A_i.
+- Draw the requester from A_i with probability q_auth = 0.8, otherwise uniformly from the complement. If the complement is empty, draw from A_i. **Addendum 1:** if A_i is empty, sample the requester uniformly from all 8 principals; the correct outcome is deny. Rejection sampling is **not** used to shrink domains.
 - **NC2 stress:** in P12, q_auth = 0.6.
-- **Item scope:** items whose D(c) spans more partitions than any cohort covers are not generated. Items are drawn so that each cohort has ≥ 20% of items fully readable.
+- **Item scope (Addendum 1):** the per-cohort readability floor is **removed** as a generation constraint. It is impossible in P03/P08, which require `S_api` access that p6/p7 never have, and full-category and graph domains may span all partitions. For each cohort, the run **reports** the share of fully readable items, zero included, with the structural reason for each exclusion. All eight principals, the cohort grants, q_auth and the P12 stress are unchanged.
 - **Floors**, checked on development worlds during calibration (§3.6):
   - answerable share ≥ 0.50 of requests;
   - served-reuse opportunity share ≥ 0.25 of requests. An opportunity is a request on an already-acquired item, by an authorized principal, where c*(t_serve) equals the stored c.
-- If a floor fails, q_auth is raised in steps of 0.05, up to 0.95, before freeze. If it still fails, the cell is redesigned and reported to the director **before** held-out unsealing.
+- If a floor fails, q_auth is raised in steps of 0.05, up to 0.95, before freeze. **Addendum 1:** if the aggregate floors or calibration still fail, **stop before unsealing**. There is no redesign without the director.
 
 ### 3.4 Access paths and costs (QCU; manifest `access_cost_qcu`)
 
@@ -194,13 +194,13 @@ Each bisection runs ≤ 12 iterations over the 20 development worlds. Final rate
 |---|---|---|---|---|---|
 | T1 `EXIST_POINT` | bool: eligible(w) ∧ category(w) = k | point(w); O = {w} | point(w) | point(w) | ∞ |
 | T2 `EXIST_ANY` | bool: ∃ eligible supplier in k. Witness = first in (price, id) order | indexed probe (k, eligible, LIMIT 1) | point(witness) still eligible ∧ in k ⇒ true holds (monotone). Otherwise run the indexed probe | indexed probe returns ∅ | ∞ |
-| T3 `EXIST_CERTIFIED` | bool: ∃ eligible supplier in k with a valid certification at t | scan k; call `S_api` in (price, id) order until the first valid one. O = scan rows and all API calls | **Single-witness proof:** point(w) eligible ∧ in k **and** one `S_api(w)` call valid at its completion tick = t_serve ⇒ true | **No sufficient single-witness proof exists.** Under the primary access regime (unversioned, non-atomic multi-call API), C1 **and every policy** fail closed: abstain (§4.3a) | witness cert expiry (true); ∞ (false, unused) |
+| T3 `EXIST_CERTIFIED` | bool: ∃ eligible supplier in k with a valid certification at t | scan k; call `S_api` in (price, id) order until the first valid one. O = scan rows and all API calls | **Single-witness proof:** point(w) eligible ∧ in k **and** one `S_api(w)` call valid at its completion tick = t_serve ⇒ true | **No sufficient single-witness proof exists.** Under the primary access regime (unversioned, non-atomic multi-call API), C1 **and every policy** fail closed: abstain (§4.3a) | witness cert expiry, **strict** for stored and fresh results (true; Addendum 2); ∞ (false, unused) |
 | T4 `MIN_INDEXED` | (w, p) or ⊥: first eligible supplier in (price, id) order | indexed probe, LIMIT 1 | probe returns exactly (w, p) | probe returns ∅ | ∞ |
 | T5 `MIN_SCAN` | as T4 | scan k (no index) | RVC(suppliers, k) unchanged ⇒ holds; otherwise rescan | same | ∞ |
 | T6 `ABSENT_OVERDUE` | bool: no unpaid invoice of u with due_tick < t | scan invoices of u; store e | RVC(invoices, u) unchanged ∧ t_serve < e ⇒ true. Otherwise indexed probe (u, unpaid, due_tick < t_serve) | probe returns a witness unpaid with due_tick < t_serve ⇒ false holds (the witness's identity is metadata). Otherwise false is stale | e (true), ∞ (false) |
 | T7 `TOP3` | ordered tuple of length min(3, n) | indexed probe of min(4, n) rows | probe: first min(3, n) rows identical, in order | probe returns ∅ (when the stored value is empty) | ∞ |
 | T8 `PATH4` | bool: y is reachable from x within 4 hops in the **full** graph. Witness = one path (metadata) | BFS ≤ 4 hops over the full graph; O = all visited edges and nodes | all path edges exist ⇒ true (monotone) | graph-version unchanged ⇒ false holds; otherwise BFS | ∞ |
-| T9 `MIN_CERTIFIED` | (w, p, cert_valid) or ⊥ | T4, then one `S_api(w)` | T4 positive check **and** one `S_api(w)` call at t_serve (single call ⇒ fenceable) | T4 negative check | witness cert expiry |
+| T9 `MIN_CERTIFIED` | (w, p, cert_valid) or ⊥ | T4, then one `S_api(w)` | T4 positive check **and** one `S_api(w)` call at t_serve (single call ⇒ fenceable), comparing the **exact triple**. A negative cert call is equally proof-bearing at the serve tick | T4 negative check | cert_valid = true: witness cert expiry, **strict** for stored and fresh results. cert_valid = false (incl. an already-expired cert) and empty ⊥: ∞ (Addendum 2) |
 
 **T3 fresh derivation (v4).** f calls `S_api` sequentially in (price, id) order until the first valid certification.
 - For boolean *true*, only that **final positive witness call** needs contemporaneous proof: it completes at t_serve, inside the fence (§4.3).
@@ -238,7 +238,13 @@ C2 has no exception to the universal expiry rule.
 
 **Expiry boundary (v4; T6 equality at the due tick).** Overdue means due_tick < t, so at t = e (the earliest unpaid due tick) the invoice is **not yet** overdue.
 - **Reuse** of a stored entry requires t_serve < e. This is conservative: a stored *true* is not reused at t = e.
-- A **fresh** result is serveable when t_serve ≤ e_fresh, where e_fresh is computed in the same request. A fresh *true* computed at t = e is therefore served (CE-11).
+- A **fresh** result is serveable when t_serve ≤ e_fresh, where e_fresh is computed in the same request. A fresh *true* computed at t = e is therefore served (CE-11). **This equality allowance applies to T6 only.**
+- **Addendum 2 (binding expiry table).**
+  - T6 true: e = the earliest unpaid due tick, or ∞ if there is none. T6 false: ∞. A fresh T6 *true* may serve at t = e.
+  - T3 true and T9 cert_valid = true: **t_serve < certification expiry, strictly**, for stored **and** fresh results.
+  - T9 cert_valid = false (including an already-expired certificate) and T9 empty: ∞ for time-only expiry, so a correct fresh negative or empty result can serve. Proof paths still re-check the API for a non-empty T9 and compare the exact triple. A negative T9 API call is proof-bearing at the serve tick, just like a positive one.
+  - C3: its C2 fast path is **empirical-only**. Its replay fallback follows the B4L re-check and cost rules.
+  - Deterministic tests CE-16 to CE-20 (Appendix E).
 
 **Lossless canonicalization (B4L):** sort rows by primary key where f is order-insensitive (every template except T7); canonical decimal strings; no column dropping; no tolerance.
 
@@ -406,15 +412,15 @@ Common settings: c = 0.1, w = 1.25, cache TTL 300, p = 5, λ = 10, q_auth = 0.8,
 |---|---|---|
 | Acquisition reads | First request per item | Access costs × λ |
 | Acquisition inference | First request per item | Token charge (§8.2) |
-| Receipt / validator state write | Acquisition and every recompute, by policies that store receipts (B3, B4L, B5, B6, C1, C1i, C2, C3: their state as listed in manifest `receipt_fields`) | 0.05 CU per stored field. **Validator construction is this charge**: it uses only acquisition results, with no extra queries |
-| Stored-value write | All caching policies (B1, B1a, B2) | 0.05 CU per value |
+| Receipt / validator state write | Acquisition and every recompute, by every reuse policy (B1, B1a, B2, B3, B4L, B5, B6, C1, C1i, C2, C3), for exactly the fields listed in manifest `receipt_fields`. Every one of these lists includes `expiry_tick` as a **charged** field. No zero-cost hidden state (Addendum 3) | 0.05 CU per stored field. **Validator construction is this charge**: it uses only acquisition results, with no extra queries |
+| Stored-value write | All caching policies (B1, B1a, B2): value plus expiry_tick (charged as receipt fields above) | 0.05 CU per field |
 | Storage | Per stored field per 100 ticks | 0.01 CU |
 | Validation / replay / fence / ACL queries | Every request that is not a pure recompute | Access costs × λ |
 | Recompute queries | On recompute, net of replay-result reuse | Access costs × λ |
 | Inference | Every recompute (and every B0/B0f request) | Token charge (§8.2) |
 | Invalidation messages (B2) | Per (write, affected cache entry) | 0.5 CU |
 | Cascade edge maintenance (B6) | Per edge write | 0.05 CU |
-| Abstain / deny | — | 0 CU (counted in the utility metrics) |
+| Abstain / deny | — | 0 CU **additional terminal charge** (Addendum 3). All query, ACL, fence and validation work already incurred on a denied or abstained request **is charged** |
 
 ### 8.2 Token charge per inference call
 - **Prefix** (2,000 tokens, cacheable):
@@ -543,6 +549,11 @@ Deny-all fails the first condition by construction.
 - **Interval:** paired world bootstrap, 10,000 resamples. Each resample redraws world indices with replacement and recomputes both CPCA values on the resampled set. The percentile interval is acceptable here because the CPCA estimators are smooth and non-degenerate. The safety screens never use bootstrap.
 - **Multiplicity:** Bonferroni over the 8 cells, i.e. one-sided level 99.375% per cell.
 - **H1 supported in P** iff C1 passes the common screen and matched utility in P, Y*_P passed held-out screen and utility, and the adjusted lower bound of s_P > 0.10.
+- **Addendum 4: conclusive economic contrast.** A cell is conclusive for H1/K1/K1-N only if all of the following hold:
+  - **both** C1 and the fixed comparator Y*_P pass the held-out common safety screen and utility (each vs B0f, and C1 vs Y*_P);
+  - the CA denominators are positive;
+  - the bounds are defined.
+  A failing safety or utility screen is reported **separately as failure or ineligibility**, never as evidence of a saving ≤ 10%. If any bootstrap replicate has a zero denominator, that is an **analysis blocker**: the cell is inconclusive, and the replicate is never silently discarded.
 - **H1 supported overall** iff it is supported in ≥ 1 cell.
 
 ### 10.4 Secondary analyses
@@ -559,7 +570,7 @@ Deny-all fails the first condition by construction.
     - **0** worlds with a fresh error, and **0** U;
     - matched utility vs B0f on development worlds (§9.4 rule applied to development worlds).
   - **One** S2 candidate is preselected per cell: whichever of C2 or C3 is S2-selectable and has the lower development CPCA.
-  - **One** fixed S2 comparator is preselected per cell: the S2-selectable baseline with the lowest development CPCA.
+  - **One** fixed S2 comparator is preselected per cell: the S2-selectable baseline with the lowest development CPCA. **Addendum 4:** for tunable S2 baselines, the configuration is chosen with the **S2 development filter** (not the common-screen winner), before sealing, using only the existing development data, with no extra grid or evaluations.
   - If no candidate or no comparator is selectable, the cell is **not evaluated** for K2.
   - The held-out S2 screen (§9.3: n_ev ≥ 50, CP ≤ 10%, 0 fresh-error worlds, U = 0) is **unchanged**, and both preselected policies must pass it.
   - There is no held-out substitution: a held-out failure of either makes the cell inconclusive for K2.
@@ -582,10 +593,10 @@ Definitions:
 | ID | Trigger | Decision |
 |---|---|---|
 | **K1 (kill)** | H1 is supported in no cell **and all 8** primary cells are conclusive **and** each shows evidence of no meaningful effect | Kill the existential materiality-validation claim; publish |
-| **K1-N (narrow)** | H1 is supported in no cell, ≥ 1 cell shows evidence of no meaningful effect, but K1 is not met (some cells are inconclusive or fail to reject) | Narrow the reported conclusion to "no meaningful effect in the conclusive cells {list}". The remaining cells are reported as inconclusive. No kill |
+| **K1-N (narrow)** | (Addendum 4: lists only conclusive cells whose adjusted upper bound is ≤ 10%) H1 is supported in no cell, ≥ 1 cell shows evidence of no meaningful effect, but K1 is not met (some cells are inconclusive or fail to reject) | Narrow the reported conclusion to "no meaningful effect in the conclusive cells {list}". The remaining cells are reported as inconclusive. No kill |
 | **K1′ (inconclusive)** | H1 is supported in no cell and no cell shows evidence of no meaningful effect | Inconclusive; the director decides on a follow-up |
-| **K2 (narrow)** | H1 is not supported, but the preselected S2 candidate passes the S2 screen and matched utility, and beats the fixed S2 comparator in ≥ 1 cell with a Bonferroni-adjusted (8) lower bound > 0.10 | Narrow to "empirical pre-filter before replay"; no proof claim |
-| **K3 (narrow)** | H1 is supported only within {P05, P06, P07, P08} (cells whose sufficient check uses an index, counter or version path) and in none of {P01, P02, P03, P04} | Narrow to sources exposing such access paths |
+| **K2 (narrow)** | (Addendum 4: requires no H1 support **and** both fixed S2 policies passing held-out S2 safety and utility) H1 is not supported, but the preselected S2 candidate passes the S2 screen and matched utility, and beats the fixed S2 comparator in ≥ 1 cell with a Bonferroni-adjusted (8) lower bound > 0.10 | Narrow to "empirical pre-filter before replay"; no proof claim |
+| **K3 (narrow)** | (Addendum 4: requires ≥ 1 supporting cell) H1 is supported only within {P05, P06, P07, P08} (cells whose sufficient check uses an index, counter or version path) and in none of {P01, P02, P03, P04} | Narrow to sources exposing such access paths |
 | **K4 (narrow)** | H3-D erosion point estimate ≥ 0.50 (P10 vs matched P10c, frozen comparator Y*_c; not evaluated when erosion is undefined), **or** any receipt-based policy fails the common screen in > 50% of P11 worlds while passing in P11c | Narrow to mediated/instrumented read paths; gateway requirement mandatory |
 | **K5 (narrow)** | **≥ 1** conclusive primary H1 cell exists; in each conclusive cell the better of {B3, B4L} passes the common screen and matched utility vs C1; and 1 − CPCA_C1/CPCA_{that replay policy} < 0.05 (point estimate) in every conclusive cell | Narrow toward a replay library |
 | **K6 (recommend)** | **≥ 1** conclusive primary H1 cell exists; in each, the better of {B3, B4L} passes the common screen and matched utility vs the lowest-CPCA screen-passing policy, and is within 5% of its CPCA | Recommend "replay as a library" at G05 |
@@ -666,7 +677,7 @@ Run 1 P01 development world and 1 P12 development world, 50 requests each, all 2
 ### 13.2 Acceptance checklist (G03 → G04)
 - [ ] Manifest SHA-256 matches the approved version; all Appendix B cross-references agree
 - [ ] Owner's salt commitment is present
-- [ ] Smoke checks 1–9 pass in CI
+- [ ] Smoke checks 1–10 pass in CI, **plus** the addendum cases CE-16 to CE-20 (Addendum 3)
 - [ ] Calibration and floors are frozen in the manifest before unsealing
 - [ ] Tuning-freeze artifact committed before salt reveal
 - [ ] Per-component ledger unit tests pass (cache hit/miss/expiry, replay-result reuse, fence)
@@ -780,4 +791,23 @@ Each case states the setup and the required behaviour. Each becomes a scripted s
 | 3b Stage C oracle | Development tuning oracle at policy-specific ticks: ≤ 6.5 × 10⁷, included in the projection and total | §12.1 |
 | 3c T6 equality | Reuse requires t < e. A fresh result is served when t ≤ e_fresh | §4.1, §4.3; CE-11 |
 | 3d Targeted events | `g_targeted` events are oracle-labelled, never assumed material. Calibration counts only oracle-labelled material changes | §3.6; CE-12 |
+| CE-16 | T6, customer u has no unpaid invoices: stored *true* with e = ∞. No writes. Request at tick 1,900 | Treating a missing due tick as 0, or expiring the entry | e = ∞ → reuse is allowed when the RVC is unchanged (Addendum 2) |
+| CE-17 | T3 *true*, witness cert expiry at tick 200. A fresh derivation at tick 200 finds w eligible and the cert valid flag set | Serving a fresh *true* at t = expiry, as T6 equality would allow | Strict: t_serve < 200 fails → w does not qualify → the search continues to the next witness, or ends false and abstains under the primary regime |
+| CE-18 | T9: the minimum supplier w's cert expired at tick 50. A fresh derivation at tick 60 → (w, p, cert_valid = false) | Abstaining or expiring because the cert is expired | cert_valid = false uses e = ∞ → the correct fresh negative serves. A later reuse re-calls `S_api(w)` at serve and compares the exact triple |
+| CE-19 | T9 stored (w, p, false). At tick 80 the cert is renewed (valid, new expiry). Request at tick 90 | Serving the stored false because e = ∞ | The proof path re-calls `S_api(w)` at serve → true ≠ false → recompute → (w, p, true) |
+| CE-20 | C3 on T4 where a phantom cheaper supplier was inserted. The C2 fast path re-reads only the witness and passes | Labelling the C3 serve as proof-conditional | The C2 fast path is empirical-only, so the serve is unsafe and counted. Had the fallback been taken, B4L rules and costs apply |
+
+## Appendix G. Binding director addendum (review 6106490580), as transcribed
+
+This appendix restates the five fixed interpretations, with the location where each is applied. No experimental observations were used.
+
+| # | Binding rule | Applied at |
+|---|---|---|
+| 1 | Remove the per-cohort 20% readability floor as a hard generation constraint. Report per-cohort readable shares (zero included) with structural exclusion reasons. Keep all eight principals, the cohort grants, q_auth, the P12 stress, global answerability ≥ 50%, reuse opportunity ≥ 25%, and the pre-unseal q_auth repair/stop rule. An empty authorized set → sample uniformly and deny, with no rejection sampling. Aggregate floor or calibration failure → stop before unsealing; no redesign without the director | §3.3; manifest `principal_sampling` |
+| 2 | Expiry: T6 true = earliest unpaid due tick (∞ if none), T6 false = ∞, and a fresh T6 true may serve at equality. T3 true and T9 cert_valid = true: strictly t_serve < cert expiry, fresh results included. T9 cert_valid = false (incl. expired) and T9 empty: ∞, but proof paths re-check the API for a non-empty T9 and compare the exact triple. A negative T9 call is proof-bearing at the serve tick. C3's C2 fast path is empirical-only; its replay fallback follows B4L. Deterministic tests are added | §4.1 table and expiry boundary; manifest `templates`, `reuse_validity`; CE-16 to CE-20 |
+| 3 | `T7_TOPK3` references → canonical `T7_TOP3`. Expiry is an actual charged stored field for every reuse policy (B1, B1a, B2, B3, B4L, B5, B6, C1, C1i, C2, C3), plus any receipt fields written; no zero-cost hidden state. Incurred work on denied or abstained requests is charged; abstain_cu = 0 means only no additional terminal charge. The acceptance checklist requires smoke checks 1–10 plus the addendum cases. Cost constants are preserved | manifest `cells`, `receipt_fields`, `cost`; §8.1; §13.2 |
+| 4 | A conclusive economic contrast needs C1 **and** the fixed comparator to pass held-out common safety and utility (vs B0f, and C1 vs comparator), positive CA denominators and defined bounds. A screen failure is reported as failure or ineligibility, not as ≤ 10% evidence. K1-N lists only cells with an adjusted upper bound ≤ 10%. K2 needs no H1 support plus both fixed policies passing S2 safety and utility. K3 needs ≥ 1 supporting cell. No held-out substitution. All frozen numeric thresholds are kept. S2 tunable baselines are configured with the S2 development filter before sealing, with no extra grid. Zero-denominator bootstrap replicates → analysis blocker or inconclusive, never silently discarded | §10.3, §10.4, §11; manifest `analysis`, `decision_rules` |
+| 5 | Development and calibration results are **not** evidence of production feasibility. Projection caps and the negative-control and oracle stop rules are mandatory. G03 must implement **deterministic manifest cross-reference checks** (Appendix B), and must stop on any unresolvable generator or calibration ambiguity before unsealing. No retuning after the held-out reveal. No additional literature pass | §12.2, §13.2, §11 stop rule; this appendix |
+
+**Next steps per the director:** G03 is a *minimal harness only*, and only once ordered. Before engineering begins, the **owner's offline salt commitment** is required, and the errata must be verified before any pilot or calibration. No held-out or exploratory benchmark runs until G03 is accepted and a G04 order is issued.
 

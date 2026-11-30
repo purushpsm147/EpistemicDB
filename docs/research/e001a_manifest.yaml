@@ -1,10 +1,11 @@
 # E001a frozen workload and parameter manifest (declarative data only; no implementation).
 # Companion to docs/research/E001A_PROTOCOL.md (v2). If the two disagree, this file's numbers
 # win and the disagreement is an erratum to fix before freeze (protocol Appendix B).
-# Status: DRAFT v3 for director review (PROT-01, issue #5; responds to reviews 6100186954, 6101323225 and 6101756734).
+# Status: G02 substantively ACCEPTED (director review 6106490580) as v4 + binding addendum, transcribed here.
+# Freeze upon director verification of this errata head. Formal merge requires independent approval.
 # All costs are MODELLED units, not measurements.
 
-manifest_version: "e001a-draft-4"
+manifest_version: "e001a-v4-addendum-6106490580"
 protocol: "docs/research/E001A_PROTOCOL.md"
 depends_on:
   research_pr: "https://github.com/purushpsm147/EpistemicDB/pull/4"
@@ -86,7 +87,10 @@ acl:
 principal_sampling:
   q_auth: 0.8
   q_auth_P12: 0.6
-  min_items_fully_readable_per_cohort: 0.20
+  per_cohort_readability: report_only_with_structural_exclusion_reasons   # addendum 1: floor removed as generation constraint
+  empty_authorized_set: sample_uniform_all_principals_and_deny
+  rejection_sampling_to_shrink_domains: forbidden
+  aggregate_floor_or_calibration_failure: stop_before_unsealing_no_redesign_without_director
   floors: {answerable_share_min: 0.50, served_reuse_opportunity_share_min: 0.25}
   floor_repair: {q_auth_step: 0.05, q_auth_max: 0.95, else: report_to_director_before_unsealing}
 
@@ -130,7 +134,7 @@ cost:
   storage_cu_per_field_per_100_ticks: 0.01
   b2_invalidation_cu_per_write_entry: 0.5
   b6_edge_maintenance_cu_per_edge_write: 0.05
-  abstain_cu: 0
+  abstain_cu: 0   # addendum 3: no ADDITIONAL terminal charge; incurred query/ACL/fence/validation work on denied/abstained requests IS charged
 
 tokens:
   stable_prefix: 2000
@@ -174,7 +178,15 @@ authorization:
 reuse_validity:
   all_reuse_policies_check_expiry: true   # B1 B1a B2 B3 B4L B5 B6 C1 C1i C2 C3; no exceptions (C2 included)
   replay_match_alone_sufficient: false
-  expiry_boundary: {reuse: "t_serve < e", fresh: "t_serve <= e_fresh"}
+  expiry_boundary: {reuse: "t_serve < e", fresh_T6_only: "t_serve <= e_fresh", fresh_other: "t_serve < e_fresh"}
+  expiry_table:   # addendum 2 (binding)
+    T6: {true: earliest_unpaid_due_tick_or_inf, false: inf, fresh_true_may_serve_at_equality: true}
+    T3_true: {e: cert_expiry, strict_for_stored_and_fresh: true}
+    T9_cert_valid_true: {e: cert_expiry, strict_for_stored_and_fresh: true}
+    T9_cert_valid_false_or_empty: {e: inf, proof_paths_recheck_api_nonempty: true, compare: exact_triple}
+    T9_negative_api_call: proof_bearing_at_serve_tick
+  C3_fast_path_C2: empirical_only
+  C3_replay_fallback: follows_B4L_recheck_and_cost_rules
   served_payload: scored_value_only
   api_recheck_T3_true_T9:
     C1: {action: recall_witness_once_at_serve, cost_qcu: 50, status: proof_conditional}
@@ -183,12 +195,15 @@ reuse_validity:
     B1_B1a_B2_C2_C3: {action: none_expiry_only, status: empirical_only_for_T3_T9}
   t3_fresh_positive: only_final_witness_call_proof_bearing
 
-receipt_fields:
-  B3: all_O_results
-  B4L: all_O_results_canonical
-  C1i: all_O_results_f_columns
-  B5: [row_versions, counter_values]
-  B6: [row_versions, counter_values, derived_from_edges]
+receipt_fields:   # addendum 3: every reuse policy stores and is CHARGED for expiry_tick; no zero-cost hidden state
+  B1: [value, expiry_tick]
+  B1a: [value, expiry_tick, hazard_estimate]
+  B2: [value, expiry_tick]
+  B3: [all_O_results, expiry_tick]
+  B4L: [all_O_results_canonical, expiry_tick]
+  C1i: [all_O_results_f_columns, expiry_tick]
+  B5: [row_versions, counter_values, expiry_tick]
+  B6: [row_versions, counter_values, derived_from_edges, expiry_tick]
   C1: [value, witness_ids, counter_values, expiry_tick]
   C2: [value, witness_ids, expiry_tick]
   C3: [value, witness_ids, all_O_results_canonical, expiry_tick]
@@ -224,11 +239,11 @@ cells:
   P02:  {purpose: [H1], templates: [T1_EXIST_POINT, T2_EXIST_ANY], targets: {p_material: 0.30, p_immaterial: 0.50}}
   P03:  {purpose: [H1, H2-A, H2-C], templates: [T3_EXIST_CERTIFIED], targets: {p_material: 0.05, p_immaterial: 0.50}}
   P04:  {purpose: [H1], templates: [T8_PATH4], targets: {p_material: 0.05, p_immaterial: 0.50}}
-  P05:  {purpose: [H1, H2-B, H2-C], templates: [T4_MIN_INDEXED, T7_TOPK3], targets: {p_material: 0.05, p_immaterial: 0.50}}
+  P05:  {purpose: [H1, H2-B, H2-C], templates: [T4_MIN_INDEXED, T7_TOP3], targets: {p_material: 0.05, p_immaterial: 0.50}}
   P06:  {purpose: [H1, H2-C], templates: [T5_MIN_SCAN], targets: {p_material: 0.05, p_immaterial: 0.50}}
   P07:  {purpose: [H1], templates: [T6_ABSENT_OVERDUE], targets: {p_material: 0.05, p_immaterial: 0.50, phantom_or_time_share_of_material: 0.5}}
   P08:  {purpose: [H1], templates: [T9_MIN_CERTIFIED], targets: {p_material: 0.05, p_immaterial: 0.50}}
-  P09:  {purpose: [safety_phantom], templates: [T4_MIN_INDEXED, T5_MIN_SCAN, T6_ABSENT_OVERDUE, T7_TOPK3], targets: {p_material: 0.15, p_immaterial: 0.50, insert_delete_share_of_material: 0.7}}
+  P09:  {purpose: [safety_phantom], templates: [T4_MIN_INDEXED, T5_MIN_SCAN, T6_ABSENT_OVERDUE, T7_TOP3], targets: {p_material: 0.15, p_immaterial: 0.50, insert_delete_share_of_material: 0.7}}
   P10:  {purpose: [H3-D], templates: all, targets: {p_material: 0.05, p_immaterial: 0.50}, detectable_gaps: {D1: 0.05, D2: 0.02, D3: true, D4: 0.01}}
   P10c: {purpose: [control_P10], templates: all, targets: {p_material: 0.05, p_immaterial: 0.50}, seeds_paired_with: P10}
   P11:  {purpose: [H3-L], templates: all, targets: {p_material: 0.05, p_immaterial: 0.50}, latent_gaps: {L1: 0.05, L2: 0.02, L3: 0.05}}
@@ -317,6 +332,9 @@ analysis:
   independence_unit: world
   estimator: ratio_of_totals
   zero_denominator: ineligible
+  zero_denominator_bootstrap_replicate: analysis_blocker_cell_inconclusive_never_discarded   # addendum 4
+  conclusive_requires: [C1_and_comparator_pass_heldout_common_screen_and_utility, positive_CA_denominators, defined_bounds]   # addendum 4
+  screen_failure_reporting: failure_or_ineligibility_not_evidence_of_le_10pct
   primary_h1_cells: [P01, P02, P03, P04, P05, P06, P07, P08]
   primary_contrast: "s = 1 - CPCA_C1 / CPCA_Ystar"
   comparator: fixed_dev_winner_any_proof_status_passing_screen_and_utility
@@ -332,20 +350,30 @@ analysis:
     comparator: fixed_s2_selectable_baseline_lowest_dev_cpca
     none_selectable: cell_not_evaluated_for_K2
     heldout_screen: unchanged
+    tunable_s2_baseline_config: chosen_by_s2_dev_filter_before_sealing_no_extra_grid   # addendum 4
     substitution: none
     multiplicity: {method: bonferroni, family_size: 8}
   sample_size: fixed
 
 decision_rules:
   K1:  {kill_if_all: [h1_supported_in_no_cell, all_8_cells_conclusive, all_8_upper_bound_le_0.10]}
-  K1N: {narrow_if: [h1_supported_in_no_cell, at_least_one_cell_upper_bound_le_0.10, K1_not_met], conclusion: no_meaningful_effect_in_listed_conclusive_cells_only}
+  K1N: {narrow_if: [h1_supported_in_no_cell, at_least_one_cell_upper_bound_le_0.10, K1_not_met], lists_only: conclusive_cells_with_adjusted_upper_le_0.10}
   K1p: {inconclusive_if: [h1_supported_in_no_cell, no_cell_upper_bound_le_0.10]}
-  K2:  {narrow_if: preselected_s2_candidate_beats_fixed_s2_comparator, adjusted_lower_bound_gt: 0.10, multiplicity: bonferroni_8}
-  K3:  {narrow_if_h1_only_in: [P05, P06, P07, P08], none_in: [P01, P02, P03, P04]}
+  K2:  {requires: [no_h1_support, both_fixed_s2_policies_pass_heldout_s2_safety_and_utility], narrow_if: preselected_s2_candidate_beats_fixed_s2_comparator, adjusted_lower_bound_gt: 0.10, multiplicity: bonferroni_8}
+  K3:  {requires: at_least_one_supporting_cell, narrow_if_h1_only_in: [P05, P06, P07, P08], none_in: [P01, P02, P03, P04]}
   K4:  {narrow_if_any: {h3d_erosion_point_ge: 0.50, p11_receipt_policy_fail_world_share_gt: 0.50, p11c_must_pass: true}, skip_erosion_if_undefined: true}
   K5:  {requires: [at_least_one_conclusive_cell, replay_policy_passes_screen_and_utility], narrow_if: c1_vs_best_of_B3_B4L_saving_point_lt, threshold: 0.05}
   K6:  {requires: [at_least_one_conclusive_cell, replay_policy_passes_screen_and_utility], recommend_replay_library_if_within: 0.05}
   stop: [oracle_disagreement_any_cell, negative_control_validity_failure, calibration_or_floor_failure_after_unseal, ledger_bug_after_unseal]
+
+governance_addendum_5:
+  dev_and_calibration_not_evidence_of_production_feasibility: true
+  projection_caps_mandatory: true
+  negative_control_and_oracle_stop_rules_mandatory: true
+  g03_must_implement_deterministic_manifest_cross_reference_checks: true
+  stop_on_unresolvable_generator_or_calibration_ambiguity_before_unsealing: true
+  retune_after_heldout_reveal: forbidden
+  additional_literature_pass: none
 
 sweep:
   design: latin_hypercube

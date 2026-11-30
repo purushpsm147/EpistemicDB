@@ -299,7 +299,7 @@ seeds:
     indices: [0, 59]
     escalation: none
     salt: {bytes: 32, generated_by: owner_offline, salt_str: lowercase_hex_64}
-    salt_sha256: PENDING_OWNER_COMMITMENT   # lowercase hex sha256 of the 32 raw bytes
+    salt_sha256: cbb1b4a379a4c4c8bf2c0fb2cf3979550c3cb495f11c4bf64a74935f17d728f7   # owner commitment, issue #1 comment 7268227245 (format verified; preimage held offline by owner)
     reveal_after: tuning_freeze_commit
     offline_owner_run: {allowed: true, harness_verifies_commitment: true, secret_never_in_repo_or_chat: true}
 

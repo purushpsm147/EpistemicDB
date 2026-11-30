@@ -66,25 +66,61 @@ def partitions_at(w, item, t):
     return parts | ({"api"} if tid in ("T3_EXIST_CERTIFIED", "T9_MIN_CERTIFIED") else set())
 
 
+def _region(w, sid, t):
+    r = w.sup_at(sid, t)
+    if r is not None:
+        return r["region"]
+    if sid in w.base["sup"]:
+        return w.base["sup"][sid]["region"]
+    first = next(v for v in w.sup[sid].vals if v is not None)     # region fixed at insertion
+    return first["region"]
+
+
+def observed_at(w, item, t):
+    """Partitions of f's reads (O) at tick t, declaratively: point row, eligible probe
+    prefix, full category scan, the customer's invoices, or the 4-hop neighbourhood."""
+    tid, p = item.template, item.params
+    if tid == "T1_EXIST_POINT":
+        return {"sup:%d" % w.base["sup"][p["w"]]["region"]}
+    if tid == "T6_ABSENT_OVERDUE":
+        return {"inv:%d" % (r["customer"] % 8) for _, r in w.inv_rows_of(p["u"], t)}
+    if tid == "T8_PATH4":
+        return {"com:%d" % w.node_comm[n] for n in _within4(w, p["x"], t)}
+    if tid in ("T3_EXIST_CERTIFIED", "T5_MIN_SCAN"):
+        sids = list(_sup_rows(w, p["k"], t))
+    else:
+        sids = [sid for _, sid in _eligible_sorted(w, p["k"], t)[:4 if tid == "T7_TOP3" else 1]]
+    parts = {"sup:%d" % _region(w, sid, t) for sid in sids}
+    if tid == "T3_EXIST_CERTIFIED" or (tid == "T9_MIN_CERTIFIED" and sids):
+        parts.add("api")
+    return parts
+
+
 def evaluate(w, queries, stats=None):
     """See oracle_a.evaluate for the contract (independent implementation)."""
     import time
     t_auth = 0.0
     items = {it.item_id: it for it in w.items}
-    memo, out = {}, {}
+    memo, omemo, out = {}, {}, {}
     for q in queries:
+        it = items[q["item_id"]]
         key = (q["item_id"], q["t"])
         if key not in memo:
-            it = items[q["item_id"]]
             memo[key] = (value_at(w, it, q["t"]), frozenset(partitions_at(w, it, q["t"])))
+        to = q.get("t_origin", q["t"])
+        okey = (q["item_id"], to)
+        if okey not in omemo:
+            omemo[okey] = frozenset(observed_at(w, it, to))
         val, parts = memo[key]
+        parts = parts | omemo[okey]
+        if "L1_extra_row" in it.latent:
+            parts = parts | {"sup:%d" % w.base["sup"][it.latent["L1_extra_row"]]["region"]}
         c0 = time.process_time()
         auth = all(q["principal"] in w.acl_at(pt, q["t"]) for pt in parts)
         t_auth += time.process_time() - c0
-        it = items[q["item_id"]]
         base_val = val[1] if it.latent.get("L2") else val
         answerable = auth and not (it.template == "T3_EXIST_CERTIFIED" and base_val is False)
         out[q["qid"]] = (val, auth, answerable)
     if stats is not None:
-        stats.update(n_value=len(memo), n_auth=len(queries), cpu_auth=t_auth)
+        stats.update(n_value=len(memo) + len(omemo), n_auth=len(queries), cpu_auth=t_auth)
     return out

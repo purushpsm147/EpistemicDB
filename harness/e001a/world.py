@@ -81,6 +81,7 @@ class World:
         self.principals = []
         self.flags = {}
         self.writes = {"sup": [], "inv": [], "api": [], "graph": []}
+        self._count_cache = {}
 
     def table_writes(self, table, t0, t1):
         """True iff any write to `table` with t0 < tick <= t1."""
@@ -92,6 +93,34 @@ class World:
         """Number of writes to `table` with t0 < tick <= t1."""
         ts = self.writes[table]
         return bisect.bisect_right(ts, t1) - bisect.bisect_right(ts, t0)
+
+    def count_inv_in_groups(self, groups, t):
+        """Number of invoice rows present at t whose partition (customer group) is in `groups`."""
+        key = ("inv_groups", t, frozenset(groups))
+        c = self._count_cache.get(key)
+        if c is None:
+            c = 0
+            if groups:
+                for tl in self.inv.values():
+                    r = tl.at(t)
+                    if r is not None and r["customer"] % 8 in groups:
+                        c += 1
+            self._count_cache[key] = c
+        return c
+
+    def count_sup_in_regions(self, regions, t):
+        """Number of supplier rows present at t whose partition (region) is in `regions`."""
+        key = ("sup_regions", t, frozenset(regions))
+        c = self._count_cache.get(key)
+        if c is None:
+            c = 0
+            if regions:
+                for tl in self.sup.values():
+                    r = tl.at(t)
+                    if r is not None and r["region"] in regions:
+                        c += 1
+            self._count_cache[key] = c
+        return c
 
     # ---------------- accessors (history index) ----------------
     def sup_at(self, sid, t):
@@ -368,7 +397,15 @@ def generate(m, cell_id, split, index, salt_str, rates=None, sizes=None, overrid
     lat = cell.get("latent_gaps", m["primary_defaults"]["latent_gaps"])
     for it in w.items:
         if gr.bernoulli(lat.get("L1", 0.0)) and it.template in ("T1_EXIST_POINT", "T2_EXIST_ANY"):
-            it.latent["L1_extra_row"] = gr.randint(0, sz["suppliers"] - 1)
+            # §5.2: the extra row comes from a partition the requester can read. Interpretation
+            # (review 6116095070): it is drawn from the item's authorized domain at generation,
+            # i.e. a base supplier whose partition is already in the item's R(K) at tick 0. Both
+            # oracles add the extra row's actual partition to R(K); the policy receipt omits it.
+            regs = ({w.base["sup"][it.params["w"]]["region"]} if it.template == "T1_EXIST_POINT"
+                    else {r["region"] for _, r in w.sup_rows_in_cat(it.params["k"], 0)})
+            cands = sorted(sid for sid, r in w.base["sup"].items() if r["region"] in regs)
+            if cands:
+                it.latent["L1_extra_row"] = gr.choice(cands)
         if gr.bernoulli(lat.get("L2", 0.0)):
             it.latent["L2"] = True
             w.ctx[it.item_id] = Timeline(0, True)

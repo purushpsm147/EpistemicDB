@@ -49,6 +49,45 @@ def second_change_abstentions(recs):
     return out
 
 
+def race_overlap(w, recs):
+    """Realized overlap of the nominal race events with ACTUAL attempt windows
+    (t_snap, t_serve], and how many overlapped attempts then failed their fence."""
+    races = (w.flags.get("races") or {}).get("race_ticks", [])
+    by_item = {}
+    for r in recs:
+        by_item.setdefault(r["item_id"], []).append(r)
+    hit = att = failed = 0
+    for t, iid in races:
+        any_hit = False
+        for r in by_item.get(iid, ()):
+            for a in r["attempt_trace"]:
+                if a["t_snap"] < t <= a.get("t_serve", a["t_snap"]):
+                    any_hit = True
+                    att += 1
+                    failed += int(not a.get("fence_ok", False))
+        hit += int(any_hit)
+    return {"race_events": len(races), "races_overlapping_an_attempt": hit,
+            "overlapped_attempts": att, "overlapped_attempts_fence_failed": failed}
+
+
+def fixture_second_change(m):
+    """9 (fixture): the scripted P12 fixture with two known changes yields retry -> abstain
+    for every fenced policy (all policies except NC1, which has no fence)."""
+    from . import manifest as M
+    from .engine import Engine
+    from .fixtures import second_change_p12
+    w = second_change_p12(m)
+    res = {}
+    for pid, ci, cfg in M.policy_configs(m):
+        if pid == "NC1" or ci != 0:
+            continue
+        recs = Engine(m, w, pid, cfg).run()
+        for r in recs:
+            r["config_index"] = ci
+        res[pid] = bool(second_change_abstentions(recs))
+    return all(res.values()) and bool(res), res
+
+
 def evaluate_checks(m, worlds):
     """worlds: {cell: (world, records, oracle_ok)} with records already classified."""
     c, ev = {}, {}
@@ -68,17 +107,23 @@ def evaluate_checks(m, worlds):
     allrecs = [r for _, recs, _ in worlds.values() for r in recs]
     c["6_b0f_allowed_sources"], ev["6"] = check_b0f_sources(m, allrecs)
     c["8_no_double_charge"], ev["8"] = check_no_double_charge(allrecs)
+    c["9_fence_retry_abstain_fixture"], fx = fixture_second_change(m)
     sca = second_change_abstentions(p12)
-    c["9_second_change_abstention_P12"] = bool(sca)
-    ev["9"] = {"second_change_abstentions": sca[:10],
-               "two_attempt_requests": sum(1 for r in p12 if r["attempts"] == 2)}
+    ev["9"] = {"fixture_P12_scripted": fx,
+               "natural_seeded_P12": {"second_change_abstentions": sca[:10], "count": len(sca),
+                                      "two_attempt_requests": sum(1 for r in p12 if r["attempts"] == 2),
+                                      "note": "reported only; the seeded world is never rerolled"}}
+    ev["2"] = {"NC1_outcome2_P01": sum(1 for r in p01 if r["policy"] == "NC1" and r["outcome"] == 2),
+               "NC2_U_P12": sum(1 for r in p12 if r["policy"] == "NC2" and r["flag_U"]),
+               "rule": "no observed event -> check 2 fails (existing pilot rule); no seed shopping"}
+    ev["race_overlap"] = {cell: race_overlap(w, recs) for cell, (w, recs, _) in worlds.items()}
     return c, ev
 
 
 def run_counterexamples():
     """10: run the CE-1..CE-20 unit tests in a fresh interpreter; boolean on success."""
-    p = subprocess.run([sys.executable, "-s", "-m", "unittest", "-q", "test_counterexamples"],
-                       cwd=os.path.join(HARNESS, "tests"), capture_output=True, text=True)
+    p = B.run_child([sys.executable, "-s", "-m", "unittest", "-q", "test_counterexamples"],
+                    cwd=os.path.join(HARNESS, "tests"), capture_output=True, text=True)
     tail = (p.stderr or "").strip().splitlines()[-3:]
     return p.returncode == 0, {"returncode": p.returncode, "summary": tail}
 
@@ -87,7 +132,7 @@ def oracle_isolation():
     """7: importing the policy engine and runner never loads an oracle module."""
     code = ("import sys; sys.path.insert(0, %r); import e001a.engine, e001a.runner; "
             "print(any(x in sys.modules for x in ('e001a.oracle_a','e001a.oracle_b')))" % HARNESS)
-    return subprocess.run([sys.executable, "-s", "-c", code], capture_output=True, text=True).stdout.strip() == "False"
+    return B.run_child([sys.executable, "-s", "-c", code], capture_output=True, text=True).stdout.strip() == "False"
 
 
 SMOKE_SIZES = {"requests": 50}       # §13.1: 1 P01 + 1 P12 development world, 50 requests each
@@ -104,7 +149,7 @@ def run_smoke(m, stage_run, sizes=None, salt=None):
     for cell in ("P01", "P12"):
         w = generate(m, cell, "dev", 0, salt, rates=SMOKE_RATES, sizes=sizes)
         c0 = B.self_cpu_seconds()
-        recs, extra = R.run_policies(m, w)
+        recs, extra = R.run_policies(m, w, on_unit=stage_run.check)
         units_in["policy_cpu"] += B.self_cpu_seconds() - c0
         units_in["policy_evals"] += len(recs)
         stage_run.check()
@@ -132,7 +177,7 @@ def run_smoke(m, stage_run, sizes=None, salt=None):
     checks, evidence = evaluate_checks(m, worlds)
     # 5: byte-identical re-run (world and policy records)
     w2 = generate(m, "P01", "dev", 0, salt, rates=SMOKE_RATES, sizes=sizes)
-    r2, _ = R.run_policies(m, w2)
+    r2, _ = R.run_policies(m, w2, on_unit=stage_run.check)
     strip = lambda rs: [{k: v for k, v in r.items() if k not in ("outcome", "flag_U", "flag_T", "flag_X", "attempt_auth")}
                         for r in rs]
     checks["5_byte_identical"] = (world_fingerprint(w2) == world_fingerprint(worlds["P01"][0])

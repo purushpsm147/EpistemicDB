@@ -105,7 +105,7 @@ class SmokeCodePath(unittest.TestCase):
             sr.close()
         expected = {"1_oracles_agree", "2_negative_controls", "3_ledger_sums", "4_outcome_partition",
                     "5_byte_identical", "6_b0f_allowed_sources", "7_oracle_isolation", "8_no_double_charge",
-                    "9_second_change_abstention_P12", "10_counterexamples_CE1_CE20"}
+                    "9_fence_retry_abstain_fixture", "10_counterexamples_CE1_CE20"}
         self.assertEqual(set(res["checks"]), expected)
         self.assertTrue(all(isinstance(v, bool) for v in res["checks"].values()))
         for k in ("1_oracles_agree", "3_ledger_sums", "4_outcome_partition", "5_byte_identical",
@@ -130,7 +130,8 @@ class Calibration(unittest.TestCase):
         def mf(w, m):
             q = w.overrides.get("q_auth", 0.8)
             return {"intervals": 10000, "material": round(10000 * mat(w.rates)), "immaterial": round(10000 * imm(w.rates)),
-                    "requests": 10000, "answerable": round(10000 * ans(q)), "reuse_opportunity": 3000}
+                    "requests": 10000, "answerable": round(10000 * ans(q)), "reuse_opportunity": 3000,
+                    "material_insert_delete": 0, "material_phantom_or_time": 0}
         calibrate.measure_full = mf
         self.addCleanup(lambda: (setattr(calibrate, "generate", orig[0]), setattr(calibrate, "measure_full", orig[1])))
 

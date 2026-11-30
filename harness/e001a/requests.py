@@ -4,7 +4,16 @@ from .world import Request, sup_part, inv_part, com_part, API_PART
 
 
 def generation_partitions(w, item, t):
-    """R(K) over the FULL state at generation time (generator-side, for sampling only)."""
+    """R(K) over the FULL state at generation time (generator-side, for sampling only),
+    including the partition of an unlogged L1 extra row (f reads it)."""
+    parts = _gen_parts(w, item, t)
+    sid = item.latent.get("L1_extra_row")
+    if sid is not None:
+        parts = parts | {sup_part(w.base["sup"][sid]["region"])}
+    return parts
+
+
+def _gen_parts(w, item, t):
     tid, p = item.template, item.params
     if tid == "T1_EXIST_POINT":
         r = w.sup_at(p["w"], t) or w.base["sup"].get(p["w"])

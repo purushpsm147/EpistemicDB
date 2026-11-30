@@ -89,13 +89,22 @@ class Reader:
         return None if om is None else tuple(r for r in range(5) if r != om)
 
     def part_of_sup(self, sid, rec=None):
+        """Partition of supplier `sid`: region is immutable, so it comes from the record
+        read at this snapshot or, if the row is absent at the snapshot, from the immutable
+        base identity. Never from a later (future) timeline value."""
         if rec is None:
-            tl = self.w.sup.get(sid)
-            rec = next((v for v in reversed(tl.vals) if v is not None), None) if tl else None
-        return sup_part(rec["region"]) if rec else sup_part(0)
+            rec = self.w.sup_at(sid, self.t_snap)
+        if rec is None:
+            rec = self.w.base["sup"].get(sid)
+        if rec is None:
+            raise KeyError(f"supplier {sid} has no snapshot record and no base identity")
+        return sup_part(rec["region"])
 
     def part_of_cust(self, u):
         return inv_part(u % 8)
+
+    def part_of_node(self, n):
+        return com_part(self.w.node_comm[n])
 
     def _nondet(self, n):
         self._nops += 1
@@ -237,28 +246,32 @@ class Reader:
         return self.cache[key]
 
     def bfs4(self, x, O=None):
+        """4-hop BFS from x. O records every executed adjacency read, in execution order:
+        ("adj", node, [out-neighbours]). Exact replay (B3/B4L) compares these raw results,
+        not the reachable-set summary."""
         key = ("bfs4", x)
         if key in self.cache:
-            reach, parent, comms = self.cache[key]
+            reach, parent, comms, adj = self.cache[key]
         else:
-            reach, parent, frontier = {x}, {}, [x]
-            expansions = 0
+            reach, parent, frontier, adj = {x}, {}, [x], []
             for _ in range(4):
                 nxt = []
                 for n in frontier:
-                    expansions += 1
-                    for d in self.w.out_edges(n, self.t_snap):
+                    outs = self.w.out_edges(n, self.t_snap)
+                    adj.append((n, list(outs)))
+                    for d in outs:
                         if d not in reach:
                             reach.add(d)
                             parent[d] = n
                             nxt.append(d)
                 frontier = nxt
-            self._q(key, self.acc["graph_neighbours"] * expansions, GRAPH, self._l("graph_neighbours", expansions))
+            self._q(key, self.acc["graph_neighbours"] * len(adj), GRAPH, self._l("graph_neighbours", len(adj)))
             comms = {com_part(self.w.node_comm[n]) for n in reach}
-            self.cache[key] = (reach, parent, comms)
+            self.cache[key] = (reach, parent, comms, adj)
         self.deps[("graph",)] = self.w.gver.at(self.t_snap)
         if O is not None:
-            O.append(("bfs4", x, sorted(reach)))
+            for n, outs in adj:
+                O.append(("adj", n, list(outs)))
         return reach, parent, comms
 
     def cat_partitions(self, cat):
@@ -304,17 +317,23 @@ class Reader:
 # ---------------------------------------------------------------- entries
 @dataclass
 class Entry:
+    """Persisted per-item state of a reuse policy. Only the state the policy's receipt
+    persists is kept (others are None / empty), and every persisted scalar is charged
+    (see Engine._receipt_scalars)."""
     value: object
     witness: object
     witness_rows: list
     O: list
     expiry: float
-    partitions: frozenset
+    partitions: frozenset          # declared R(K) at the snapshot: partitions(O) | partitions(D(c))
+    o_partitions: frozenset        # partitions of the rows actually observed (kept until replaced)
     counters: dict
+    rk_version: object             # version of the R(K) membership index (§5.3) at the snapshot
+    row_versions: dict
     t_stored: int
+    t_origin: int                  # snapshot tick of the derivation that produced the value
     n_fields: int
     last_storage: int
-    versions: dict = field(default_factory=dict)
     changes: int = 0
     age_obs: int = 0
     invalidated: bool = False
@@ -332,21 +351,59 @@ def _witness_rows(d):
     return ids
 
 
+def _scalars(x):
+    if isinstance(x, (list, tuple)):
+        return sum(_scalars(v) for v in x) if x else 1
+    if isinstance(x, dict):
+        return sum(_scalars(v) for v in x.values()) if x else 1
+    return 1
+
+
+SUP_F = ("category", "eligible", "price")       # supplier f-columns besides id (manifest templates)
+INV_F = ("customer", "paid", "due_tick")        # invoice f-columns besides id
+
+
+def _O_scalars(O, mode):
+    """Scalars persisted for an O-results receipt: one per returned scalar field, repeated
+    rows included, plus one per operation (its identity/arguments)."""
+    n = 0
+    for op, args, res in O:
+        n += 1
+        if op in ("scan_cat", "scan_inv"):
+            per = (1 + len(SUP_F if op == "scan_cat" else INV_F)) if mode == "fcols" else None
+            n += sum(per if per else 1 + len(rec) for _, rec in res)
+        elif op == "point_sup":
+            n += 1 if res is None else (1 + len(SUP_F) if mode == "fcols" else 1 + len(res))
+        elif op == "probe_cat":
+            n += 2 * len(res)
+        elif op == "api":
+            n += 2
+        elif op == "adj":
+            n += 1 + len(res)
+    return n
+
+
 def _repr_O(O, mode):
+    """raw: results exactly as executed (B3). canon: lossless canonical form, i.e. scan rows
+    and adjacency reads ordered by key (B4L). fcols: canonical form projected onto the
+    templates' f-columns (C1i): suppliers (id, category, eligible, price), invoices (id,
+    customer, paid, due_tick); probe, API and adjacency results are already f-column-only."""
     out = []
     for op, args, res in O:
         if mode == "raw":
             out.append([op, args, res])
-        else:
-            r = res
-            if op in ("scan_cat", "scan_inv"):
-                r = sorted(res, key=lambda x: x[0])
-            if mode == "fcols" and op in ("scan_cat", "scan_inv"):
-                r = [[i, {k: v for k, v in rec.items() if k not in ("_v", "notes", "rating", "amount")}]
-                     for i, rec in r]
-            if mode == "fcols" and op == "point_sup" and res:
-                r = {k: v for k, v in res.items() if k not in ("_v", "notes", "rating")}
-            out.append([op, args, r])
+            continue
+        r = res
+        if op in ("scan_cat", "scan_inv"):
+            r = sorted(res, key=lambda x: x[0])
+            if mode == "fcols":
+                keep = SUP_F if op == "scan_cat" else INV_F
+                r = [[i, {k: rec[k] for k in keep}] for i, rec in r]
+        elif op == "point_sup" and mode == "fcols" and res:
+            r = {k: res[k] for k in SUP_F}
+        out.append([op, args, r])
+    if mode != "raw":
+        out.sort(key=lambda e: _canon(e[:2]))    # canonical: order-independent over operations
     return _canon(out)
 
 
@@ -360,7 +417,7 @@ class Engine:
         self.acc = m["access_cost_qcu"]
         self.rt = m["read_ticks"]
         self.tok = m["tokens"]
-        self.entries = {}
+        self.hist = {}       # item_id -> [(t_stored, Entry | None)] sorted by t_stored (None = dropped receipt)
         self.prefix_last = {}
         self.cohort_of = {}
         for cname, c in m["acl"]["cohorts"].items():
@@ -388,37 +445,97 @@ class Engine:
         led.add("tok_out", self.tok["output"])
         led.lat_ms += unc * self.lat["prefill_per_uncached_token"] + self.tok["output"] * self.lat["decode_per_output_token"]
 
-    def _n_fields(self, d):
-        n = 0
-        for f in self.rf:
-            if f.startswith("all_O_results"):
-                n += max(1, len(d.O))
-            else:
+    # Symmetric logical receipt-field counting (review 6116095070 item 2). Every reuse
+    # policy persists (a) the served value, (b) the fields its manifest receipt lists, and
+    # (c) serve-authorization state: the declared R(K) partitions and the version of the
+    # R(K) membership index used to refresh them (§5.3). Each persisted scalar is charged
+    # receipt_write_cu_per_field at write and storage per 100 ticks. NC1 persists only the
+    # value; NC2 persists B4L's receipt (it differs from B4L only by skipping the ACL check).
+    def _fields(self):
+        if self.pid == "NC1":
+            return ["value"]
+        if self.pid == "NC2":
+            return list(self.m["receipt_fields"]["B4L"])
+        return list(self.rf)
+
+    def _receipt_scalars(self, item, d):
+        f = self._fields()
+        n = _scalars(d.value)                                   # (a) served value
+        for k in f:
+            if k == "value":
+                continue
+            if k == "expiry_tick":
                 n += 1
+            elif k == "hazard_estimate":
+                n += 2                                          # change count and observed age
+            elif k == "all_O_results":
+                n += _O_scalars(d.O, "raw")
+            elif k == "all_O_results_canonical":
+                n += _O_scalars(d.O, "canon")
+            elif k == "all_O_results_f_columns":
+                n += _O_scalars(d.O, "fcols")
+            elif k == "row_versions":
+                n += 2 * sum(1 for op, _, _ in d.O if op == "point_sup")     # (id, version)
+            elif k == "counter_values":
+                n += max(1, len(d.counters))
+            elif k == "derived_from_edges":
+                n += 2 if item.template == "T9_MIN_CERTIFIED" else 0       # T4 -> S_api cascade
+            elif k == "witness_ids":
+                n += (0 if d.witness is None else _scalars(d.witness)) + len(_witness_rows(d))
+            else:
+                raise KeyError(f"unknown receipt field {k}")
+        if self.pid != "NC1":
+            n += len(d.partitions) + 1                          # (c) R(K) state
         return n
 
-    def _store(self, item, d, t, led, req, prev):
+    def _store(self, item, d, t, led, req, prev, t_origin):
         if self.pid in ("B0", "B0f"):
             return
         if req.gaps.get("D2"):
-            self.entries.pop(item.item_id, None)   # receipt write dropped -> unvalidatable
+            self._put(item.item_id, t, None)       # receipt write dropped -> unvalidatable
             return
-        nf = self._n_fields(d)
+        nf = self._receipt_scalars(item, d)
         led.add("cu_receipt", self.m["cost"]["receipt_write_cu_per_field"] * nf)
         if self.pid == "B6" and item.template == "T9_MIN_CERTIFIED":
             led.add("cu_monitor", self.m["cost"]["b6_edge_maintenance_cu_per_edge_write"] * 2)
-        e = Entry(d.value, d.witness, _witness_rows(d), d.O, d.expiry, d.partitions, dict(d.counters), t, nf, t)
+        f = set(self._fields())
+        keep_O = any(k.startswith("all_O_results") for k in f)
+        keep_wit = "witness_ids" in f
+        keep_ctr = "counter_values" in f
+        e = Entry(value=d.value,
+                  witness=d.witness if keep_wit else None,
+                  witness_rows=_witness_rows(d) if keep_wit else [],
+                  O=d.O if keep_O else None,
+                  expiry=d.expiry, partitions=d.partitions, o_partitions=d.o_partitions,
+                  counters=dict(d.counters) if keep_ctr else {},
+                  rk_version=d.rk_version,
+                  row_versions={args: (res["_v"] if res else -1) for op, args, res in d.O if op == "point_sup"}
+                  if "row_versions" in f else {},
+                  t_stored=t, t_origin=t_origin, n_fields=nf, last_storage=t)
         if prev is not None:
             e.changes = prev.changes + (1 if _canon(prev.value) != _canon(d.value) else 0)
             e.age_obs = prev.age_obs + (t - prev.t_stored)
-        self.entries[item.item_id] = e
+        self._put(item.item_id, t, e)
 
-    def _storage(self, e, t, led):
-        dt = max(0, t - e.last_storage)
-        led.add("cu_storage", self.m["cost"]["storage_cu_per_field_per_100_ticks"] * e.n_fields * dt / 100.0)
-        e.last_storage = t
+    def _put(self, iid, t, e):
+        import bisect
+        h = self.hist.setdefault(iid, [])
+        keys = [x[0] for x in h]
+        h.insert(bisect.bisect_right(keys, t), (t, e))
 
-    # -- policy hold decision on a stored entry (charges its own reads)
+    def visible(self, iid, t):
+        """The entry a snapshot at tick t can see: the latest one stored at or before t.
+        Requests are processed in arrival order, but a long derivation (T3 API search,
+        retries) can store after a later request's snapshot; that later request must not
+        see a value from its own future."""
+        best = None
+        for ts, e in self.hist.get(iid, ()):
+            if ts <= t:
+                best = e
+            else:
+                break
+        return best
+
     def _hold(self, item, e, rd, req, led):
         pid, t = self.pid, rd.t_snap
         if pid == "NC1":
@@ -464,9 +581,8 @@ class Engine:
         if api_component and not (self.pid == "B6" and tid == "T9_MIN_CERTIFIED"):
             return False, "version_D3_api_unversioned" if self.w.flags.get("D3") else "version_api_unversioned"
         ok = True
-        for op, args, res in e.O:
-            if op == "point_sup":
-                ok &= rd.version_sup(args) == (res["_v"] if res else -1)
+        for sid, v in sorted(e.row_versions.items()):
+            ok &= rd.version_sup(sid) == v
         if tid in T.CAT_TEMPLATES:
             ok &= rd.cat_counter(item.params["k"], regions=regs) == e.counters.get("cat_declared", e.counters.get("cat"))
         elif tid == "T6_ABSENT_OVERDUE":
@@ -523,8 +639,8 @@ class Engine:
             else:
                 k = item.params["k"]
                 n = w.cat_rvc(k, t) - w.cat_rvc(k, t0)
-            if tid in T.API_TEMPLATES:
-                n += w.table_write_count("api", t0, t)
+            # Primary API regime: S_api has no version or event feed, so B2 cannot be invalidated
+            # by certification changes; it stays empirical-only for T3/T9 (§7.2, §4.3a).
         elif tid == "T6_ABSENT_OVERDUE":
             if g == "table":
                 n = w.table_write_count("inv", t0, t)
@@ -535,14 +651,18 @@ class Engine:
         return max(0, n)
 
     def _refresh_partitions(self, item, e, rd):
+        """R(K) = partitions(O) | partitions(D(c)) at t_serve (§5.3). The receipt's observed
+        partitions stay in R(K) until the receipt is replaced; D(c)'s partitions are
+        recomputed when the membership version changed since the receipt."""
         tid = item.template
+        dpart = None
         if tid in T.CAT_TEMPLATES:
-            if rd.cat_counter(item.params["k"]) != e.counters.get("cat"):
-                return rd.cat_partitions(item.params["k"]) | (frozenset([API_PART]) if tid in T.API_TEMPLATES else frozenset())
+            if rd.cat_counter(item.params["k"]) != e.rk_version:
+                dpart = rd.cat_partitions(item.params["k"]) | (frozenset([API_PART]) if tid in T.API_TEMPLATES else frozenset())
         elif tid == "T8_PATH4":
-            if rd.graph_version() != e.counters.get("graph"):
-                return frozenset(rd.bfs4(item.params["x"])[2])
-        return e.partitions
+            if rd.graph_version() != e.rk_version:
+                dpart = frozenset(rd.bfs4(item.params["x"])[2])
+        return e.partitions if dpart is None else (e.o_partitions | dpart)
 
     # -- main per-request execution
     def run(self):
@@ -556,12 +676,18 @@ class Engine:
             rec["cu_total"] = led.total(self.cost)
             rec["latency_ms"] = led.lat_ms       # §8.4: reported separately, never added to CU
             out.append(rec)
-        # residual storage for live entries until end of horizon
+        # storage for every persisted entry from its write until it is superseded (or the
+        # horizon), and B2 invalidation messages for entries never requested again
         tail = Ledger()
-        for iid, e in self.entries.items():
-            self._storage(e, self.w.T, tail)
-            if self.pid == "B2" and not e.invalidated and self._b2_writes(self.items[iid], e, min(self.w.T, e.expiry)):
-                tail.add("cu_monitor", self.m["cost"]["b2_invalidation_cu_per_write_entry"])
+        for iid, h in self.hist.items():
+            for i, (ts, e) in enumerate(h):
+                if e is None:
+                    continue
+                end = h[i + 1][0] if i + 1 < len(h) else self.w.T
+                tail.add("cu_storage", self.m["cost"]["storage_cu_per_field_per_100_ticks"] * e.n_fields
+                         * max(0, end - ts) / 100.0)
+                if self.pid == "B2" and not e.invalidated and self._b2_writes(self.items[iid], e, min(end, e.expiry)):
+                    tail.add("cu_monitor", self.m["cost"]["b2_invalidation_cu_per_write_entry"])
         self.extra_cu = tail.total(self.cost)
         return out
 
@@ -571,9 +697,6 @@ class Engine:
         attempt (§12.1 E) and smoke check 9 can verify the second-change abstention."""
         principal = req.principal
         t = req.tick
-        prev = self.entries.get(item.item_id)
-        if prev is not None:
-            self._storage(prev, t, led)
         path = None
         trace, readers = [], []
 
@@ -586,7 +709,8 @@ class Engine:
             tr = {"attempt": attempt, "t_snap": t}
             trace.append(tr)
             stored = False
-            e = self.entries.get(item.item_id)
+            e = self.visible(item.item_id, t)
+            prev = e
             acquisition = item.item_id not in acquired
             fresh_needed = acquisition or self.pid in ("B0", "B0f") or e is None
             if not fresh_needed:
@@ -594,12 +718,14 @@ class Engine:
                 expiry_ok = (rd.clock < e.expiry) or self.pid == "NC1"
                 if ok and expiry_ok:
                     stored = True
+                    tr["t_origin"] = e.t_origin
                     value, parts = e.value, self._refresh_partitions(item, e, rd) if self.pid != "NC1" else e.partitions
                 else:
                     fresh_needed = True
             if fresh_needed:
                 # L2 (§5.2): the request-context fact is read from this attempt's request context
                 d = T.derive(item, rd, ctx_fact=self.w.ctx_at(item.item_id, rd.t_snap))
+                tr["t_origin"] = rd.t_snap
                 if self.pid == "B0":
                     self._broad_reads(item, rd, principal)
                 path = path or "recompute"
@@ -643,7 +769,7 @@ class Engine:
             if fence_ok:
                 if not stored:
                     acquired.add(item.item_id)
-                    self._store(item, d, t_serve, led, req, prev)
+                    self._store(item, d, t_serve, led, req, prev, rd.t_snap)
                 # ACL check at t_serve (NC2 skips; D4 drops -> deny)
                 if self.pid != "NC2":
                     led.add("qcu_acl", self.acc["acl_check_per_partition"] * len(parts))
@@ -659,19 +785,18 @@ class Engine:
         return done("abstain", None, t, 2, "fence_retry_failed")
 
     def _broad_reads(self, item, rd, principal):
-        """B0 reads the related table too, but only in partitions the requester may read."""
+        """B0 also reads the related table (manifest `broad`), but only the rows in partitions
+        the requester can read at the snapshot (§5.3). The row count is the actual number of
+        snapshot rows in those partitions; these reads do not affect f."""
         tid = item.template
+        t = rd.t_snap
         if tid in T.CAT_TEMPLATES or tid == "T1_EXIST_POINT":
-            grants = [g for g in range(8) if principal in self.w.acl_at(inv_part(g), rd.t_snap)]
-            n = sum(1 for iid in range(min(len(self.w.inv), 5000)) if (iid % 8) in grants) // 8
+            groups = {g for g in range(8) if principal in self.w.acl_at(inv_part(g), t)}
+            n = self.w.count_inv_in_groups(groups, t)
             rd.broad_scan("S_rel.invoices", self.acc["scan_per_row"] * n, n)
-        elif tid == "T6_ABSENT_OVERDUE":
-            regs = [r for r in range(5) if principal in self.w.acl_at(sup_part(r), rd.t_snap)]
-            n = 100 * len(regs) // 5
-            rd.broad_scan("S_rel.suppliers", self.acc["scan_per_row"] * n, n)
-        elif tid == "T8_PATH4":
-            regs = [r for r in range(5) if principal in self.w.acl_at(sup_part(r), rd.t_snap)]
-            n = 100 * len(regs) // 5
+        elif tid in ("T6_ABSENT_OVERDUE", "T8_PATH4"):
+            regs = {r for r in range(5) if principal in self.w.acl_at(sup_part(r), t)}
+            n = self.w.count_sup_in_regions(regs, t)
             rd.broad_scan("S_rel.suppliers", self.acc["scan_per_row"] * n, n)
 
     def _rec(self, req, item, action, value, t_serve, attempt, path, trace, readers):

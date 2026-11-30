@@ -29,18 +29,70 @@ def _O_canon(w, item, t, m):
     return _repr_O(d.O, "canon")
 
 
+def _domain_writes(w):
+    """Index of writes per item domain: key -> sorted [(tick, kind)], kind in
+    {ins, del, move, upd}. A key move counts as a move for both the old and the new range."""
+    idx = {}
+
+    def add(key, t, kind):
+        idx.setdefault(key, []).append((t, kind))
+    for t, kind, p in w.log:
+        if kind == "sup_ins":
+            add(("sup", p[1]["category"]), t, "ins")
+        elif kind == "sup_del":
+            add(("sup", w.sup_at(p, t - 1)["category"]), t, "del")
+        elif kind == "sup_upd":
+            before, after = w.sup_at(p[0], t - 1), w.sup_at(p[0], t)
+            if before["category"] != after["category"]:
+                add(("sup", before["category"]), t, "move")
+                add(("sup", after["category"]), t, "move")
+            else:
+                add(("sup", after["category"]), t, "upd")
+        elif kind == "inv_ins":
+            add(("inv", p[1]["customer"]), t, "ins")
+        elif kind == "inv_del":
+            add(("inv", w.inv_at(p, t - 1)["customer"]), t, "del")
+        elif kind == "inv_upd":
+            before, after = w.inv_at(p[0], t - 1), w.inv_at(p[0], t)
+            if before["customer"] != after["customer"]:
+                add(("inv", before["customer"]), t, "move")
+                add(("inv", after["customer"]), t, "move")
+            else:
+                add(("inv", after["customer"]), t, "upd")
+        elif kind == "edge":
+            add(("graph",), t, "ins" if p[2] else "del")
+    return idx
+
+
+def _domain_key(item):
+    p = item.params
+    if "k" in p:
+        return ("sup", p["k"])
+    if "u" in p:
+        return ("inv", p["u"])
+    return ("graph",)
+
+
 def measure_full(w, m):
     """Per reuse interval (consecutive requests on an item): material / immaterial counts,
     with c* agreed by evaluators A and B; plus floor counts per request.
 
-    The served-reuse opportunity (§3.3) is measured policy-independently: a request on an
-    already-acquired item, by a principal the oracle authorizes, where c* at this request
-    equals c* at the item's previous request (the value an exact receipt would hold)."""
+    The served-reuse opportunity (§3.3) is a policy-independent PROXY: an oracle-answerable
+    request on an already-acquired item where c* at this request equals c* at the item's
+    previous request (the value an exact receipt would hold). Limitations: it ignores
+    policy-specific receipt timing (t_serve vs t_req, retries) and treats every previous
+    request as having refreshed the receipt.
+
+    Material-interval causes (for the P07/P09 share targets, which are defined over
+    oracle-labelled material events): insert/delete = the interval contains an insert,
+    delete or key move on the item's domain; phantom/time = it contains an insert or move-in
+    on the domain, or no domain write at all (time-driven change)."""
     qs = [{"qid": f"{r.idx}", "item_id": r.item_id, "t": r.tick, "principal": r.principal} for r in w.requests]
     orc = R.run_oracles(w, qs)             # raises OracleDisagreement on any A/B mismatch
     items = {it.item_id: it for it in w.items}
+    dw = _domain_writes(w)
     prev = {}
-    n = mat = imm = answerable = opp = 0
+    n = mat = imm = answerable = opp = mat_insdel = mat_phantom_time = 0
     for r in w.requests:
         val, auth, ans = orc[f"{r.idx}"]
         answerable += int(bool(ans))
@@ -50,15 +102,19 @@ def measure_full(w, m):
             n += 1
             if R._canon(pval) != R._canon(val):
                 mat += 1
+                kinds = [k for t, k in dw.get(_domain_key(items[r.item_id]), ()) if ptick < t <= r.tick]
+                mat_insdel += int(any(k in ("ins", "del", "move") for k in kinds))
+                mat_phantom_time += int(not kinds or any(k in ("ins", "move") for k in kinds))
             else:
                 it = items[r.item_id]
                 if _O_canon(w, it, ptick, m) != _O_canon(w, it, r.tick, m):
                     imm += 1
-                if auth:
+                if ans:            # proxy counted only for oracle-answerable requests
                     opp += 1
         prev[r.item_id] = (r.idx, r.tick)
     return {"intervals": n, "material": mat, "immaterial": imm, "requests": len(w.requests),
-            "answerable": answerable, "reuse_opportunity": opp}
+            "answerable": answerable, "reuse_opportunity": opp,
+            "material_insert_delete": mat_insdel, "material_phantom_or_time": mat_phantom_time}
 
 
 def measure(w, m):
@@ -95,7 +151,9 @@ def calibrate_cell(m, cell_id, stage_run=None, worlds=None, max_iter=None, tol=N
         if stage_run is not None:
             last_cost[0] = stage_run.used() - c0
         # aggregate (ratio of totals over the 20 development worlds)
-        out = {"p_material": tot["material"] / max(1, tot["intervals"]),
+        out = {"share_insert_delete": tot["material_insert_delete"] / max(1, tot["material"]),
+               "share_phantom_or_time": tot["material_phantom_or_time"] / max(1, tot["material"]),
+               "p_material": tot["material"] / max(1, tot["intervals"]),
                "p_immaterial": tot["immaterial"] / max(1, tot["intervals"]),
                "answerable_share": tot["answerable"] / max(1, tot["requests"]),
                "reuse_opportunity_share": tot["reuse_opportunity"] / max(1, tot["requests"]), "totals": tot}
@@ -130,6 +188,14 @@ def calibrate_cell(m, cell_id, stage_run=None, worlds=None, max_iter=None, tol=N
     res = {"rates": final, "joint": {k: v for k, v in joint.items() if k != "totals"}, "log": log}
     if not joint_ok:
         return dict(res, status="failed_joint_rounded_rates_report_to_director")
+    # P07/P09 special shares are targets over oracle-labelled material events: report the
+    # observed fraction and stop before freeze if it is not within the same ±tol.
+    for tkey, okey in (("insert_delete_share_of_material", "share_insert_delete"),
+                       ("phantom_or_time_share_of_material", "share_phantom_or_time")):
+        if tkey in tg:
+            res.setdefault("share_targets", {})[tkey] = {"target": tg[tkey], "observed": joint[okey]}
+            if not within(joint[okey], tg[tkey]):
+                return dict(res, status="stop_share_target_not_achieved_report_to_director")
     # aggregate floors with the pre-unseal q_auth repair (§3.3, addendum 1)
     q = m["cells"][cell_id].get("q_auth", ps["q_auth"])
     fl = joint

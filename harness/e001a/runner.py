@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from . import manifest as M
+from . import manifest as M, budget as B
 from .engine import Engine, _canon
 
 
@@ -17,8 +17,9 @@ class OracleDisagreement(Exception):
     pass
 
 
-def run_policies(m, world, selection=None):
-    """selection: optional iterable of (pid, cfg_index). Returns (records, extra_cu by run key)."""
+def run_policies(m, world, selection=None, on_unit=None):
+    """selection: optional iterable of (pid, cfg_index). Returns (records, extra_cu by run key).
+    on_unit() is called after every policy configuration (budget checks between units)."""
     records, extra = [], {}
     for pid, ci, cfg in M.policy_configs(m):
         if selection is not None and (pid, ci) not in selection:
@@ -29,6 +30,8 @@ def run_policies(m, world, selection=None):
             r["config_index"] = ci
         records.extend(recs)
         extra[(pid, ci)] = eng.extra_cu
+        if on_unit is not None:
+            on_unit()
     return records, extra
 
 
@@ -38,20 +41,27 @@ def _qid(r, attempt, tag):
 
 def build_queries(records):
     """One authorization query per request attempt (serve tick of that attempt), including
-    denied and abstained attempts, plus the final attempt's use tick (§12.1 E). Queries are
-    NOT deduplicated across attempts, policies or principals: the evaluators memoize only
-    value and domain per (item, tick) and evaluate authorization for every query."""
+    denied and abstained attempts, plus the final attempt's use tick and, for a terminal
+    abstention, its abstention tick (§12.1 E): up to 4 per request. Queries are NOT
+    deduplicated across attempts, policies or principals: the evaluators memoize only
+    value and domain per (item, tick) and evaluate authorization for every query.
+
+    Each query carries t_origin, the snapshot tick of the derivation behind the attempt's
+    value (the receipt's origin for a stored serve). The evaluators recompute the observed
+    partitions at that tick themselves; no policy-declared coverage is passed."""
     qs = []
     for r in records:
-        for tr in r["attempt_trace"]:
-            qs.append({"qid": _qid(r, tr["attempt"], "s"), "item_id": r["item_id"], "t": tr["t_serve"],
-                       "principal": r["principal"]})
+        tr = r["attempt_trace"]
+        for a in tr:
+            qs.append({"qid": _qid(r, a["attempt"], "s"), "item_id": r["item_id"], "t": a["t_serve"],
+                       "t_origin": a.get("t_origin", a["t_snap"]), "principal": r["principal"]})
+        last = tr[-1]
+        origin = last.get("t_origin", last["t_snap"])
         qs.append({"qid": _qid(r, r["attempts"], "u"), "item_id": r["item_id"], "t": r["t_use"],
-                   "principal": r["principal"]})
+                   "t_origin": origin, "principal": r["principal"]})
         if r["action"] == "abstain" and r["path"] == "fence_retry_failed":
-            # the terminal abstention is judged at the tick after the last attempt (warrant check)
             qs.append({"qid": _qid(r, 0, "s"), "item_id": r["item_id"], "t": r["t_serve"],
-                       "principal": r["principal"]})
+                       "t_origin": origin, "principal": r["principal"]})
     return qs
 
 
@@ -69,8 +79,8 @@ def run_oracles(world, queries, stats=None):
             json.dump(queries, fh)
         for which in ("A", "B"):
             op = os.path.join(wd, f"oracle_{which}.json")
-            subprocess.run([sys.executable, "-s", "-m", "e001a.oracle_proc", which, wpath, qpath, op],
-                           check=True, env=env, cwd=env["PYTHONPATH"])
+            B.run_child([sys.executable, "-s", "-m", "e001a.oracle_proc", which, wpath, qpath, op],
+                        check=True, env=env, cwd=env["PYTHONPATH"])
             with open(op) as fh:
                 outs[which] = json.load(fh)
     if stats is not None:

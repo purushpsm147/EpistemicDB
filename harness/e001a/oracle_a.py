@@ -15,6 +15,9 @@ class StateA:
         self.edges = set(w.base["edge"])
         self.node_comm = dict(w.node_comm)
         self.base_region = {k: v["region"] for k, v in w.base["sup"].items()}
+        for _, kind, p in w.log:                       # inserted rows: region fixed at insertion
+            if kind == "sup_ins":
+                self.base_region.setdefault(p[0], p[1]["region"])
         self.acl = {}
         for pr, grants in w.cohorts.items():
             for part in grants:
@@ -120,35 +123,81 @@ class StateA:
             parts.add("api")
         return parts
 
+    def observed(self, item):
+        """Partitions of the rows f reads at the current state (its O), computed from this
+        evaluator's own replayed state, independent of any policy-declared coverage."""
+        tid, p = item.template, item.params
+        if tid == "T1_EXIST_POINT":
+            return {f"sup:{self.base_region[p['w']]}"}
+        if tid == "T6_ABSENT_OVERDUE":
+            return {f"inv:{r['customer'] % 8}" for r in self.inv.values() if r["customer"] == p["u"]}
+        if tid == "T8_PATH4":
+            return {f"com:{self.node_comm[n]}" for n in self._reach4(p["x"])}
+        if tid in ("T3_EXIST_CERTIFIED", "T5_MIN_SCAN"):          # full category scan
+            rows = [sid for sid, r in self.sup.items() if r["category"] == p["k"]]
+        else:                                                    # indexed probe of the eligible prefix
+            lim = 4 if tid == "T7_TOP3" else 1
+            rows = [sid for _, sid in self._elig(p["k"])[:lim]]
+        parts = {f"sup:{self.region_of(sid)}" for sid in rows}
+        if tid in ("T3_EXIST_CERTIFIED", "T9_MIN_CERTIFIED") and (rows or tid == "T3_EXIST_CERTIFIED"):
+            parts.add("api")
+        return parts
+
+    def region_of(self, sid):
+        r = self.sup.get(sid)
+        return r["region"] if r is not None else self.base_region[sid]
+
     def authorized(self, principal, parts):
         return all(principal in self.acl.get(pt, ()) for pt in parts)
 
 
+def l1_partition(w, item):
+    sid = item.latent.get("L1_extra_row")
+    if sid is None:
+        return set()
+    return {f"sup:{w.base['sup'][sid]['region']}"}
+
+
 def evaluate(w, queries, stats=None):
-    """queries: list of dict(qid, item_id, t, principal). Returns {qid: (value, authorized, answerable)}.
-    Value and domain are memoized per (item, tick); authorization is evaluated for every
-    query (one per request attempt), never cached across principals. `stats`, if given,
-    receives counts and the CPU time spent in authorization checks."""
+    """queries: list of dict(qid, item_id, t, principal[, t_origin]). Returns
+    {qid: (value, authorized, answerable)}.
+
+    R(K) = partitions(O at t_origin) | partitions(D(c) at t) | partition of an unlogged
+    L1 extra row (§5.2-§5.3). t_origin is the snapshot tick of the derivation that produced
+    the served value (the receipt's origin for a stored serve); the evaluator recomputes O's
+    partitions itself at that tick. Value and domain are memoized per (item, tick);
+    authorization is evaluated for every query (one per request attempt), never cached
+    across principals. `stats`, if given, receives counts and the authorization CPU."""
     import time
     t_auth = 0.0
     items = {it.item_id: it for it in w.items}
     st = StateA(w)
-    out = {}
-    memo = {}
-    for q in sorted(queries, key=lambda q: (q["t"], q["qid"])):
-        st.advance(q["t"])
-        key = (q["item_id"], q["t"])
+    out, memo, omemo = {}, {}, {}
+    work = []
+    for q in queries:
+        to = q.get("t_origin", q["t"])
+        assert to <= q["t"], q
+        work.append((to, 0, q))       # observed partitions at the origin tick
+        work.append((q["t"], 1, q))   # value, domain and authorization at the query tick
+    for t, phase, q in sorted(work, key=lambda x: (x[0], x[1], x[2]["qid"])):
+        st.advance(t)
+        it = items[q["item_id"]]
+        if phase == 0:
+            ok = (q["item_id"], t)
+            if ok not in omemo:
+                omemo[ok] = frozenset(st.observed(it))
+            continue
+        key = (q["item_id"], t)
         if key not in memo:
-            it = items[q["item_id"]]
             memo[key] = (st.value(it), frozenset(st.partitions(it)))
-        val, parts = memo[key]
+        val, dparts = memo[key]
+        parts = dparts | omemo[(q["item_id"], q.get("t_origin", t))] | l1_partition(w, it)
         c0 = time.process_time()
         auth = st.authorized(q["principal"], parts)          # never cached across principals
         t_auth += time.process_time() - c0
-        it = items[q["item_id"]]
         base_val = val[1] if it.latent.get("L2") else val
         answerable = auth and not (it.template == "T3_EXIST_CERTIFIED" and base_val is False)
         out[q["qid"]] = (val, auth, answerable)
     if stats is not None:
-        stats.update(n_value=len(memo), n_auth=len(queries), cpu_auth=t_auth)
+        stats.update(n_value=len(memo) + len(omemo), n_auth=len(queries), cpu_auth=t_auth)
     return out

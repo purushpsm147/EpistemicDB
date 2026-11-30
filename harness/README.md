@@ -38,14 +38,34 @@ python -m e001a.cli dev-run --cell C --index I --out runs   # Stage C
 ```
 
 ## Budget and artifacts (§12)
-- Each stage runs under `budget.StageRun`. Cumulative CPU (own plus waited-for children, i.e. the oracle processes) is kept per stage in `<out>/budget_ledger.json`, so the cap holds across invocations. A stage that reaches its cap is **halted**: its artifacts stay, `<stage>.INCOMPLETE.json` labels them, and the stage refuses to resume without a director decision. No stage borrows another stage's cap, and the 0.5 h reserve is never drawn automatically.
-- Stage A measures per-evaluation policy, memoized-oracle and authorization-check CPU separately, and projects B, C, D+E and F from the §12.1 worst-case counts. B, C or D+E projected over cap → refused. F over cap → cut to ≥ 100 points, else dropped.
+- Each stage runs under `with budget.StageRun(...)`. Children (oracle processes, the CE suite) get an OS CPU limit (`RLIMIT_CPU`) equal to the stage's remaining budget, and this process gets a SIGXCPU guard that is re-armed at every check. Checks run between policy configurations, worlds and calibration runs. Any exception persists the consumption and labels the stage incomplete. The artifact cap counts every byte in the run directory, metadata included. Cumulative CPU (own plus waited-for children, i.e. the oracle processes) is kept per stage in `<out>/budget_ledger.json`, so the cap holds across invocations. A stage that reaches its cap is **halted**: its artifacts stay, `<stage>.INCOMPLETE.json` labels them, and the stage refuses to resume without a director decision. No stage borrows another stage's cap, and the 0.5 h reserve is never drawn automatically.
+- Stage A measures per-evaluation policy, memoized-oracle and authorization-check CPU separately, and projects B, C, D+E and F pessimistically:
+  - authorization at the actual **4 queries per request** (§12.1a assumed 2);
+  - oracle value evaluations ×2 for origin-tick observed partitions;
+  - calibration at 24 bisection runs + 1 joint + 7 floor runs per cell, including O re-derivation. B, C or D+E projected over cap → refused. F over cap → cut to ≥ 100 points, else dropped.
 - Artifacts are gzip JSONL. This is the bounded artifact-format amendment the director accepted (review 6110085453), conditional on the Stage A measured compression and on cap enforcement. Gzip output is deterministic (mtime 0, no file name). Nondeterministic timing goes in separate `*.timing.json` files, never in summaries. A hard cap (`budget.artifacts.compressed_gb_max`) applies across all stages.
 
-## Implementation interpretations for director confirmation
-- **Race per window** (§6.1, "race rate 0.01 per window"; P12 0.05). A window is a request attempt's validation window (t_val0, t_serve] for the template's fresh derivation (scan 1 tick, S_api call 2). Attempt 1's window is (t, t+d] and the retry's is (t+d+1, t+2d+1]. Each window independently receives one race with probability race_rate. Templates whose reads take 0 ticks (point, index, counter, graph) have empty windows. In P12 a race toggles one principal on one partition of R(K) (revocation race); elsewhere it is one g_fcol_random write on the item's domain.
-- **g_fcol_random kind shares.** The manifest lists the kinds but no shares, so insert, delete and f-column update are drawn uniformly. An update picks uniformly among the updatable f-columns, key field included, so key moves occur.
-- **Served-reuse opportunity floor** (§3.3), measured policy-independently: a non-first request on an item, by an oracle-authorized principal, where c* equals c* at the item's previous request.
+## Authorization model (review 6116095070)
+- **Synthetic trusted gateway, not access isolation.** Every read goes through a trusted, simulated gateway that sees the full world state (`Reader`). Authorization is a **serve-time** decision: the requester must be able to read every partition of R(K) at t_serve (§5.3). The harness makes **no claim of real access isolation** between principals during reads.
+- **R(K) = partitions(O) ∪ partitions(D(c))**. The policy side keeps the observed partitions of a receipt (`Entry.o_partitions`) until that receipt is replaced, and refreshes D(c) when the membership version changes. Both oracles recompute R(K) independently from their own state: observed partitions at the value's origin tick (`t_origin`: the receipt's snapshot for a stored serve, the attempt's snapshot for a fresh one), D(c) at the query tick, plus the partition of an unlogged L1 extra row. Policy-declared coverage is never passed to them.
+- **L1 extra rows** are drawn from the item's authorized domain at generation. The sampler and the oracles include their partition; the policy receipt does not (latent gap).
+- **Snapshot visibility.** An attempt sees only the entries stored at or before its snapshot tick (`Engine.visible`). Requests are processed in arrival order, but a long derivation can store after a later request's snapshot.
+
+## Receipt accounting (symmetric, §8.1 + addendum 3)
+Every reuse policy persists and is charged per scalar for:
+- (a) the served value;
+- (b) its manifest `receipt_fields`: O results count one scalar per returned field, repeated rows included, plus one per operation; f-column receipts count only id and f-columns; row versions count (id, version); counters count each value; witness ids count each id; derived-from edges count 2 for T9; hazard estimate counts 2; expiry counts 1;
+- (c) serve-authorization state: the declared R(K) partitions plus one membership version.
+
+Storage is charged on the same count from write until the entry is superseded. Policies whose receipt does not list O do not keep it. NC1 persists the value only; NC2 persists B4L's receipt.
+
+## Accepted generator interpretations (review 6116095070)
+- **g_fcol_random:** equal insert, delete and update shares. An update picks uniformly among the updatable f-columns (key moves included).
+- **Arrivals:** conditional-uniform arrival ticks, exactly 1,000 requests per world.
+- **Race windows:** nominal and policy-independent. Templates whose reads take 0 ticks have no window, and **T3's d = 3 is nominal**, not its actual sequential duration. Each window independently gets a race with probability race_rate. In P12 a race is an ACL toggle on a partition of R(K); elsewhere it is one g_fcol_random write on the item's domain. Stage A reports the realized overlap of races with actual attempt windows (`smoke.race_overlap`).
+- **Reuse-opportunity floor:** previous-request equality, counted only for oracle-answerable requests. It is a proxy: it ignores policy-specific receipt timing and assumes every previous request refreshed the receipt.
+- **P07/P09 special shares** are targets over oracle-labelled material intervals. Stage B reports the observed fractions and stops before freeze if they fall outside ±20%. Nothing is tuned.
+- **Smoke check 9:** proven on a deterministic scripted P12 fixture (`e001a/fixtures.py`, labelled separately). The natural seeded P12 world is reported as-is and never rerolled. If no NC1/NC2 event is observed, check 2 fails.
 
 ## Gating (Order 003)
 - Stage A (smoke on manifest-seeded development worlds), Stage B (calibration) and Stage C (development tuning) need a director-authorized change to `STAGE_GATES.json`. That change follows the director's verification of the synchronized protocol head.

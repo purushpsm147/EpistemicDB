@@ -27,6 +27,8 @@ class Derivation:
     evidence_rows: int = 0
     abstain: bool = False            # T3-false under primary API regime
     counters: dict = field(default_factory=dict)  # receipt counter values (for C1/B5)
+    o_partitions: frozenset = frozenset()  # partitions of the rows actually observed in O
+    rk_version: object = None        # version of the R(K) membership index at the snapshot
 
 
 def _elig_order(rows):
@@ -115,13 +117,40 @@ def derive(item, rd, ctx_fact=None):
     else:
         raise ValueError(tid)
 
-    # latent injections (P11): unlogged extra row (L1) is read by f but NOT recorded in O
+    # R(K) = partitions(O) | partitions(D(c)) (§5.3); the observed partitions are kept
+    # separately so a stored receipt keeps them until it is replaced.
+    d.o_partitions = observed_partitions(d.O, rd)
+    d.partitions = frozenset(d.partitions) | d.o_partitions
+    d.rk_version = d.counters.get("cat") if tid in CAT_TEMPLATES else d.counters.get("graph")
+
+    # latent injections (P11): unlogged extra row (L1) is read by f but NOT recorded in O,
+    # so its partition is not in the policy-declared R(K) (the oracle includes it)
     if "L1_extra_row" in item.latent:
         extra = rd.point_sup(item.latent["L1_extra_row"], O=None, unlogged=True)
         d.value = bool(d.value) and bool(extra is not None and extra["eligible"])
     if item.latent.get("L2"):
         d.value = (bool(ctx_fact), d.value)
     return d
+
+
+def observed_partitions(O, rd):
+    """Partitions of every row/result the derivation observed (gateway partition labels)."""
+    parts = set()
+    for op, args, res in O:
+        if op == "point_sup":
+            parts.add(rd.part_of_sup(args, res))
+        elif op == "probe_cat":
+            parts |= {rd.part_of_sup(sid) for _, sid in res}
+        elif op == "scan_cat":
+            parts |= {rd.part_of_sup(sid, r) for sid, r in res}
+        elif op == "scan_inv":
+            parts |= {rd.part_of_cust(r["customer"]) for _, r in res}
+        elif op == "api":
+            parts.add(rd.API)
+        elif op == "adj":
+            parts.add(rd.part_of_node(args))
+            parts |= {rd.part_of_node(n) for n in res}
+    return frozenset(parts)
 
 
 def validate_c1(item, entry, rd):

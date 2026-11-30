@@ -41,28 +41,31 @@ def _write_json(sr, name, obj):
     sr.write(os.path.join(sr.out_dir, name), (json.dumps(obj, indent=1, sort_keys=True, default=str) + "\n").encode())
 
 
-def _halted(sr, e):
-    print(json.dumps({"stage": sr.stage, "complete": False, "halted": str(e)}, indent=1))
+def _halted(stage, e):
+    print(json.dumps({"stage": stage, "complete": False, "halted": str(e)}, indent=1))
     return 3
+
+
+def _timing(sr, name, cpu):
+    """Nondeterministic metadata, kept out of summaries but inside the artifact cap."""
+    _write_json(sr, name, {"cpu_seconds_stage_cumulative": cpu})
 
 
 def cmd_smoke(a, m):
     gates.require("A_pilot_smoke", m["_sha256"])
     from .smoke import run_smoke
-    sr = B.StageRun(m, "A_pilot_smoke", a.out)
     try:
-        res = run_smoke(m, sr)
+        with B.StageRun(m, "A_pilot_smoke", a.out) as sr:
+            res = run_smoke(m, sr)
+            passed = all(v is True for v in res["checks"].values()) and res.get("complete", False)
+            res["passed"] = passed
+            sr.led.d["pilot"] = {"passed": passed, "units": res.get("units"), "projection": res.get("projection"),
+                                 "compression": res.get("compression")}
+            _write_json(sr, "A_smoke_result.json", res)
+            _timing(sr, "A_smoke.timing.json", sr.used())
+            sr.close()
     except B.BudgetExceeded as e:
-        return _halted(sr, e)
-    passed = all(v is True for v in res["checks"].values()) and res.get("complete", False)
-    res["passed"] = passed
-    led = sr.led
-    led.d["pilot"] = {"passed": passed, "units": res.get("units"), "projection": res.get("projection"),
-                      "compression": res.get("compression")}
-    _write_json(sr, "A_smoke_result.json", res)
-    cpu = sr.close()
-    with open(os.path.join(a.out, "A_smoke.timing.json"), "w") as fh:     # nondeterministic metadata, separate
-        json.dump({"cpu_seconds_stage_cumulative": cpu}, fh, indent=1)
+        return _halted("A_pilot_smoke", e)
     print(json.dumps(res, indent=1, default=str))
     return 0 if passed else 1
 
@@ -78,16 +81,18 @@ def cmd_calibrate(a, m):
     gates.require("B_calibration", m["_sha256"])
     _require_pilot(m, "B_calibration", a.out)
     from .calibrate import calibrate_cell
-    sr = B.StageRun(m, "B_calibration", a.out)
     try:
-        res = calibrate_cell(m, a.cell, stage_run=sr)
+        with B.StageRun(m, "B_calibration", a.out) as sr:
+            try:
+                res = calibrate_cell(m, a.cell, stage_run=sr)
+            except R.OracleDisagreement as e:
+                res = {"status": "stop_oracle_disagreement", "detail": str(e)}
+            res.update(cell=a.cell, manifest_sha256=m["_sha256"], complete=True)
+            _write_json(sr, f"B_calibration_{a.cell}.json", res)
+            _timing(sr, f"B_calibration_{a.cell}.timing.json", sr.used())
+            sr.close()
     except B.BudgetExceeded as e:
-        return _halted(sr, e)
-    except R.OracleDisagreement as e:
-        res = {"status": "stop_oracle_disagreement", "detail": str(e)}
-    res.update(cell=a.cell, manifest_sha256=m["_sha256"], complete=True)
-    _write_json(sr, f"B_calibration_{a.cell}.json", res)
-    sr.close()
+        return _halted("B_calibration", e)
     print(json.dumps({k: v for k, v in res.items() if k != "log"}, indent=1))
     return 0 if res["status"] == "ok" else 2
 
@@ -97,28 +102,27 @@ def cmd_dev_run(a, m):
     if not M.calibrated(m):
         raise SystemExit("manifest calibrated_rates pending; run Stage B first")
     _require_pilot(m, "C_dev_tuning", a.out)
-    sr = B.StageRun(m, "C_dev_tuning", a.out)
-    u = sr.led.d["pilot"]["units"]
-    n_cfg = sum(1 for _ in M.policy_configs(m))
-    est = 1000 * n_cfg * (u["policy_s"] + 2 * 2 * 2 * (u["oracle_s"] + u["auth_s"]))   # one world, worst case
     base = os.path.join(a.out, f"C_{a.cell}_dev_{a.index:04d}")
     try:
-        sr.check_next(est)
-        w = generate(m, a.cell, "dev", a.index, S.public_salt("dev"))
-        recs, extra = R.run_policies(m, w)
-        sr.check()
-        R.classify(recs, R.run_oracles(w, R.build_queries(recs)))
-        agg = R.world_summary(recs, extra)
-        sr.write(base + ".records.jsonl.gz", B.gzip_bytes(B.jsonl_bytes(recs)))
-        _write_json(sr, os.path.basename(base) + ".summary.json",
-                    {"manifest_sha256": m["_sha256"], "world_fingerprint": world_fingerprint(w),
-                     "records_digest": R.records_digest(recs), "complete": True,
-                     "agg": {f"{k[0]}#{k[1]}": v for k, v in agg.items()}})
+        with B.StageRun(m, "C_dev_tuning", a.out) as sr:
+            u = sr.led.d["pilot"]["units"]
+            n_cfg = sum(1 for _ in M.policy_configs(m))
+            est = 1000 * n_cfg * (u["policy_s"] + B.AUTH_PER_REQUEST * 2 * (B.ORACLE_ORIGIN_FACTOR * u["oracle_s"]
+                                                                             + u["auth_s"]))   # one world, worst case
+            sr.check_next(est)
+            w = generate(m, a.cell, "dev", a.index, S.public_salt("dev"))
+            recs, extra = R.run_policies(m, w, on_unit=sr.check)
+            R.classify(recs, R.run_oracles(w, R.build_queries(recs)))
+            agg = R.world_summary(recs, extra)
+            sr.write(base + ".records.jsonl.gz", B.gzip_bytes(B.jsonl_bytes(recs)))
+            _write_json(sr, os.path.basename(base) + ".summary.json",
+                        {"manifest_sha256": m["_sha256"], "world_fingerprint": world_fingerprint(w),
+                         "records_digest": R.records_digest(recs), "complete": True,
+                         "agg": {f"{k[0]}#{k[1]}": v for k, v in agg.items()}})
+            _timing(sr, os.path.basename(base) + ".timing.json", sr.used())
+            sr.close()
     except B.BudgetExceeded as e:
-        return _halted(sr, e)
-    cpu = sr.close()
-    with open(base + ".timing.json", "w") as fh:          # nondeterministic metadata, separate
-        json.dump({"cpu_seconds_stage_cumulative": cpu}, fh, indent=1)
+        return _halted("C_dev_tuning", e)
     print(base)
     return 0
 

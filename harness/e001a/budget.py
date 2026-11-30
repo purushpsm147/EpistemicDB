@@ -19,10 +19,23 @@ import resource
 STAGE_BUDGET_KEY = {"A_pilot_smoke": "A_pilot_smoke", "B_calibration": "B_calibration",
                     "C_dev_tuning": "C_dev_tuning", "D_heldout": "DE_heldout_and_oracle", "F_sweep": "F_sweep"}
 
-# §12.1a per-attempt authorization checks (R x configs-or-policies x 2 attempts x 2 evaluators)
-AUTH_CHECKS = {"C_dev_tuning": 14 * 20 * 1000 * 29 * 2 * 2,
-               "D_heldout": 14 * 60 * 1000 * 15 * 2 * 2,
-               "F_sweep": 200 * 6 * 1000 * 29 * 2 * 2}
+# Authorization checks actually executed (review 6116095070 item 4): runner.build_queries
+# issues up to 4 per request (2 attempt-serve ticks + use tick + terminal abstention tick),
+# x 2 evaluators. §12.1a assumed 2 per request; the projection uses the actual 4.
+AUTH_PER_REQUEST = 4
+AUTH_CHECKS = {"C_dev_tuning": 14 * 20 * 1000 * 29 * AUTH_PER_REQUEST * 2,
+               "D_heldout": 14 * 60 * 1000 * 15 * AUTH_PER_REQUEST * 2,
+               "F_sweep": 200 * 6 * 1000 * 29 * AUTH_PER_REQUEST * 2}
+# Each oracle query also evaluates observed partitions at its origin tick (memoized per
+# (item, tick)); worst case doubles the memoized value/domain evaluations.
+ORACLE_ORIGIN_FACTOR = 2
+# Calibration: 24 bisection iterations + 1 joint re-check + up to 7 q_auth floor steps
+# (P12: 0.60 -> 0.95), per cell over 20 worlds, 1,000 requests, 2 evaluators; plus an
+# O re-derivation at both ends of each reuse interval.
+B_RUNS_PER_CELL = 24 + 1 + 7
+B_ORACLE = 14 * 20 * B_RUNS_PER_CELL * 1000 * 2
+B_AUTH = B_ORACLE
+B_DERIVE = 14 * 20 * B_RUNS_PER_CELL * 1000 * 2
 
 
 class BudgetExceeded(RuntimeError):
@@ -100,6 +113,50 @@ class Ledger:
         return self.d["cpu_seconds"].get(stage, 0.0)
 
 
+ACTIVE = None          # the StageRun currently executing (for subprocess CPU limits)
+
+
+def dir_bytes(path):
+    n = 0
+    for root, _, files in os.walk(path):
+        for f in files:
+            try:
+                n += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return n
+
+
+def child_preexec(seconds):
+    """preexec_fn for a child process: hard OS CPU limit of `seconds` (rounded up)."""
+    import math
+
+    def f():
+        lim = max(1, math.ceil(seconds))
+        resource.setrlimit(resource.RLIMIT_CPU, (lim, lim + 1))
+    return f
+
+
+def run_child(cmd, **kw):
+    """subprocess.run under the active stage's remaining CPU (OS-enforced). A child killed
+    for exceeding it raises BudgetExceeded (after the stage is halted and persisted)."""
+    import signal
+    import subprocess
+    sr = ACTIVE
+    if sr is not None:
+        sr.check()
+        kw["preexec_fn"] = child_preexec(sr.remaining())
+    check = kw.pop("check", False)
+    p = subprocess.run(cmd, **kw)
+    if sr is not None:
+        if p.returncode in (-signal.SIGXCPU, -signal.SIGKILL):
+            sr._halt("child process killed at the stage CPU limit")
+        sr.check()
+    if check and p.returncode != 0:
+        raise subprocess.CalledProcessError(p.returncode, cmd, p.stdout, p.stderr)
+    return p
+
+
 class StageRun:
     """Context for one invocation of a stage. Call `check()` between units of work and
     `check_next(estimate_s)` before starting a unit; both raise BudgetExceeded rather than
@@ -118,6 +175,49 @@ class StageRun:
     def used(self):
         return self.base + (cpu_seconds() - self.t0)
 
+    def remaining(self):
+        return max(0.0, self.cap - self.used())
+
+    # -- enforcement: units of work call check(); children get an OS CPU limit of the
+    # remaining budget (run_child); this process gets a SIGXCPU guard at the remaining
+    # budget, re-armed at every check. Any exception persists consumption and labels the
+    # stage incomplete (context manager).
+    def __enter__(self):
+        import signal
+        global ACTIVE
+        ACTIVE = self
+        self._old_rl = resource.getrlimit(resource.RLIMIT_CPU)
+
+        def on_xcpu(signum, frame):
+            raise BudgetExceeded(f"stage {self.stage}: process CPU guard fired")
+        self._old_handler = signal.signal(signal.SIGXCPU, on_xcpu)
+        self._arm()
+        return self
+
+    def _arm(self):
+        import math
+        soft = math.ceil(self_cpu_seconds() + self.remaining()) + 1
+        hard = self._old_rl[1]
+        if hard != resource.RLIM_INFINITY:
+            soft = min(soft, hard)
+        resource.setrlimit(resource.RLIMIT_CPU, (soft, hard))
+
+    def __exit__(self, et, ev, tb):
+        import signal
+        global ACTIVE
+        resource.setrlimit(resource.RLIMIT_CPU, self._old_rl)
+        signal.signal(signal.SIGXCPU, self._old_handler)
+        ACTIVE = None
+        if et is not None:
+            if not self.led.d["halted"].get(self.stage):
+                why = f"{et.__name__}: {ev}"
+                self.led.d["cpu_seconds"][self.stage] = self.used()
+                if issubclass(et, BudgetExceeded):
+                    self.led.d["halted"][self.stage] = why
+                self.led.save()
+                self.mark_incomplete(why)
+        return False
+
     def _halt(self, why, exc=BudgetExceeded):
         self.led.d["cpu_seconds"][self.stage] = self.used()
         self.led.d["halted"][self.stage] = why
@@ -128,19 +228,24 @@ class StageRun:
     def check(self):
         if self.used() >= self.cap:
             self._halt(f"cpu cap {self.cap:.0f}s reached")
+        if ACTIVE is self:
+            self._arm()
 
     def check_next(self, estimate_s):
         if self.used() + estimate_s > self.cap:
             self._halt(f"next unit (est. {estimate_s:.1f}s) would exceed cpu cap {self.cap:.0f}s")
 
     def write(self, path, data: bytes):
+        """Every file a stage writes (artifacts, summaries, timing metadata) goes through
+        here. The cap is checked against ALL bytes in the run directory (ledger and markers
+        included), not a running counter."""
         cap = artifact_cap_bytes(self.m)
         prev = os.path.getsize(path) if os.path.exists(path) else 0
-        if self.led.d["artifact_bytes"] - prev + len(data) > cap:
+        if dir_bytes(self.out_dir) - prev + len(data) > cap:
             self._halt(f"artifact cap {cap} bytes would be exceeded", ArtifactCapExceeded)
         with open(path, "wb") as fh:
             fh.write(data)
-        self.led.d["artifact_bytes"] += len(data) - prev
+        self.led.d["artifact_bytes"] = dir_bytes(self.out_dir)
         self.written.append(path)
 
     def mark_incomplete(self, why):
@@ -177,16 +282,16 @@ def project(m, u):
     """Worst-case projection per stage from manifest `budget.evaluations_worst_case` and
     §12.1a. Returns {stage: {projected_s, cap_s, decision, ...}}."""
     ev = m["budget"]["evaluations_worst_case"]
-    assert abs(sum(AUTH_CHECKS.values()) - ev["auth_checks_total"]) / ev["auth_checks_total"] < 0.01
-    # Stage B also re-derives O at both ends of every reuse interval to measure immaterial
-    # change (§3.6 step 2); counted here as policy-equivalent work (conservative addition).
-    b_derive = ev["B_oracle"]
+    # §12.1a's 2-per-request total, kept as a cross-check of the formulas above
+    assert abs(sum(AUTH_CHECKS.values()) / 2 - ev["auth_checks_total"]) / ev["auth_checks_total"] < 0.01
+    f = ORACLE_ORIGIN_FACTOR
     s = {
-        "B_calibration": ev["B_oracle"] * u["oracle_s"] + b_derive * u["policy_s"],
-        "C_dev_tuning": ev["C_policy"] * u["policy_s"] + ev["C_oracle"] * u["oracle_s"]
+        "B_calibration": B_ORACLE * f * u["oracle_s"] + B_AUTH * u["auth_s"] + B_DERIVE * u["policy_s"],
+        "C_dev_tuning": ev["C_policy"] * u["policy_s"] + ev["C_oracle"] * f * u["oracle_s"]
                         + AUTH_CHECKS["C_dev_tuning"] * u["auth_s"],
-        "D_heldout": ev["D"] * u["policy_s"] + ev["E_oracle"] * u["oracle_s"] + AUTH_CHECKS["D_heldout"] * u["auth_s"],
-        "F_sweep": ev["F_policy"] * u["policy_s"] + ev["F_oracle"] * u["oracle_s"] + AUTH_CHECKS["F_sweep"] * u["auth_s"],
+        "D_heldout": ev["D"] * u["policy_s"] + ev["E_oracle"] * f * u["oracle_s"] + AUTH_CHECKS["D_heldout"] * u["auth_s"],
+        "F_sweep": ev["F_policy"] * u["policy_s"] + ev["F_oracle"] * f * u["oracle_s"]
+                   + AUTH_CHECKS["F_sweep"] * u["auth_s"],
     }
     out = {}
     for st, proj in s.items():

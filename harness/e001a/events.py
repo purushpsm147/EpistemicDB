@@ -170,6 +170,9 @@ def nonf_random(w, item, rng, t):
 # (P12) a race toggles one principal on one partition of R(K) (revocation race, caught by
 # the fence's acl_version comparison); elsewhere it is one g_fcol_random write on the
 # item's domain.
+# Nominal, policy-independent window lengths (accepted in review 6116095070). T3's d = 3 is
+# explicitly nominal (scan 1 + first API call 2), not its actual sequential duration; the
+# realized overlap of races with actual attempt windows is reported (smoke.race_overlap).
 WINDOW = {"T3_EXIST_CERTIFIED": 3, "T5_MIN_SCAN": 1, "T6_ABSENT_OVERDUE": 1, "T9_MIN_CERTIFIED": 2}
 
 
@@ -189,7 +192,9 @@ def race_schedule(w, m, cell, slots, rng, sz):
                 if tick <= sz["ticks"]:
                     out.setdefault(tick, []).append(iid)
                     n_race += 1
-    w.flags["races"] = {"rate_per_window": rate, "requests_with_nonempty_window": n_win, "race_events": n_race}
+    w.flags["races"] = {"rate_per_window": rate, "requests_with_nonempty_window": n_win, "race_events": n_race,
+                        "nominal_window_ticks": dict(WINDOW),
+                        "race_ticks": sorted((t, iid) for t, iids in out.items() for iid in iids)}
     return out
 
 

@@ -124,8 +124,13 @@ class StateA:
         return all(principal in self.acl.get(pt, ()) for pt in parts)
 
 
-def evaluate(w, queries):
-    """queries: list of dict(qid, item_id, t, principal). Returns {qid: (value, authorized, answerable)}."""
+def evaluate(w, queries, stats=None):
+    """queries: list of dict(qid, item_id, t, principal). Returns {qid: (value, authorized, answerable)}.
+    Value and domain are memoized per (item, tick); authorization is evaluated for every
+    query (one per request attempt), never cached across principals. `stats`, if given,
+    receives counts and the CPU time spent in authorization checks."""
+    import time
+    t_auth = 0.0
     items = {it.item_id: it for it in w.items}
     st = StateA(w)
     out = {}
@@ -137,9 +142,13 @@ def evaluate(w, queries):
             it = items[q["item_id"]]
             memo[key] = (st.value(it), frozenset(st.partitions(it)))
         val, parts = memo[key]
+        c0 = time.process_time()
         auth = st.authorized(q["principal"], parts)          # never cached across principals
+        t_auth += time.process_time() - c0
         it = items[q["item_id"]]
         base_val = val[1] if it.latent.get("L2") else val
         answerable = auth and not (it.template == "T3_EXIST_CERTIFIED" and base_val is False)
         out[q["qid"]] = (val, auth, answerable)
+    if stats is not None:
+        stats.update(n_value=len(memo), n_auth=len(queries), cpu_auth=t_auth)
     return out

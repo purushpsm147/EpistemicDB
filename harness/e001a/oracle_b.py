@@ -5,7 +5,7 @@ as set/comprehension queries. Independent of oracle_a.py and templates.py.
 
 
 def _sup_rows(w, k, t):
-    return {sid: r for sid in w.cat_rows.get(k, ()) for r in [w.sup_at(sid, t)] if r is not None}
+    return {sid: r for sid in w.cat_rows.get(k, ()) for r in [w.sup_at(sid, t)] if r is not None and r["category"] == k}
 
 
 def _eligible_sorted(w, k, t):
@@ -66,7 +66,10 @@ def partitions_at(w, item, t):
     return parts | ({"api"} if tid in ("T3_EXIST_CERTIFIED", "T9_MIN_CERTIFIED") else set())
 
 
-def evaluate(w, queries):
+def evaluate(w, queries, stats=None):
+    """See oracle_a.evaluate for the contract (independent implementation)."""
+    import time
+    t_auth = 0.0
     items = {it.item_id: it for it in w.items}
     memo, out = {}, {}
     for q in queries:
@@ -75,9 +78,13 @@ def evaluate(w, queries):
             it = items[q["item_id"]]
             memo[key] = (value_at(w, it, q["t"]), frozenset(partitions_at(w, it, q["t"])))
         val, parts = memo[key]
+        c0 = time.process_time()
         auth = all(q["principal"] in w.acl_at(pt, q["t"]) for pt in parts)
+        t_auth += time.process_time() - c0
         it = items[q["item_id"]]
         base_val = val[1] if it.latent.get("L2") else val
         answerable = auth and not (it.template == "T3_EXIST_CERTIFIED" and base_val is False)
         out[q["qid"]] = (val, auth, answerable)
+    if stats is not None:
+        stats.update(n_value=len(memo), n_auth=len(queries), cpu_auth=t_auth)
     return out

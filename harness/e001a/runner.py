@@ -32,36 +32,50 @@ def run_policies(m, world, selection=None):
     return records, extra
 
 
+def _qid(r, attempt, tag):
+    return f"{r['policy']}#{r['config_index']}|{r['request_idx']}|{attempt}|{tag}"
+
+
 def build_queries(records):
-    qs, seen = [], set()
+    """One authorization query per request attempt (serve tick of that attempt), including
+    denied and abstained attempts, plus the final attempt's use tick (§12.1 E). Queries are
+    NOT deduplicated across attempts, policies or principals: the evaluators memoize only
+    value and domain per (item, tick) and evaluate authorization for every query."""
+    qs = []
     for r in records:
-        for tag, t in (("s", r["t_serve"]), ("u", r["t_use"])):
-            key = (r["item_id"], t, r["principal"])
-            if key in seen:
-                continue
-            seen.add(key)
-            qs.append({"qid": f"{r['item_id']}|{t}|{r['principal']}", "item_id": r["item_id"], "t": t,
+        for tr in r["attempt_trace"]:
+            qs.append({"qid": _qid(r, tr["attempt"], "s"), "item_id": r["item_id"], "t": tr["t_serve"],
+                       "principal": r["principal"]})
+        qs.append({"qid": _qid(r, r["attempts"], "u"), "item_id": r["item_id"], "t": r["t_use"],
+                   "principal": r["principal"]})
+        if r["action"] == "abstain" and r["path"] == "fence_retry_failed":
+            # the terminal abstention is judged at the tick after the last attempt (warrant check)
+            qs.append({"qid": _qid(r, 0, "s"), "item_id": r["item_id"], "t": r["t_serve"],
                        "principal": r["principal"]})
     return qs
 
 
-def run_oracles(world, queries, workdir=None):
-    """Spawn A and B as isolated processes; return the agreed answer map."""
-    wd = workdir or tempfile.mkdtemp(prefix="e001a_oracle_")
-    wpath, qpath = os.path.join(wd, "world.pkl"), os.path.join(wd, "queries.json")
-    with open(wpath, "wb") as fh:
-        pickle.dump(world, fh, protocol=4)
-    with open(qpath, "w") as fh:
-        json.dump(queries, fh)
+def run_oracles(world, queries, stats=None):
+    """Spawn A and B as isolated processes; return the agreed answer map. The temporary
+    directory is always removed. `stats`, if given, receives each evaluator's counts and
+    CPU split (value/domain vs authorization)."""
     outs = {}
     env = dict(os.environ, PYTHONPATH=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    for which in ("A", "B"):
-        op = os.path.join(wd, f"oracle_{which}.json")
-        subprocess.run([sys.executable, "-s", "-m", "e001a.oracle_proc", which, wpath, qpath, op],
-                       check=True, env=env, cwd=env["PYTHONPATH"])
-        with open(op) as fh:
-            outs[which] = json.load(fh)
-    a, b = outs["A"], outs["B"]
+    with tempfile.TemporaryDirectory(prefix="e001a_oracle_") as wd:
+        wpath, qpath = os.path.join(wd, "world.pkl"), os.path.join(wd, "queries.json")
+        with open(wpath, "wb") as fh:
+            pickle.dump(world, fh, protocol=4)
+        with open(qpath, "w") as fh:
+            json.dump(queries, fh)
+        for which in ("A", "B"):
+            op = os.path.join(wd, f"oracle_{which}.json")
+            subprocess.run([sys.executable, "-s", "-m", "e001a.oracle_proc", which, wpath, qpath, op],
+                           check=True, env=env, cwd=env["PYTHONPATH"])
+            with open(op) as fh:
+                outs[which] = json.load(fh)
+    if stats is not None:
+        stats.update({w: o["stats"] for w, o in outs.items()})
+    a, b = outs["A"]["answers"], outs["B"]["answers"]
     bad = [k for k in a if _canon(a[k]) != _canon(b.get(k))]
     if bad or set(a) != set(b):
         raise OracleDisagreement(f"{len(bad)} disagreements, e.g. {bad[:3]}")
@@ -69,10 +83,15 @@ def run_oracles(world, queries, workdir=None):
 
 
 def classify(records, oracle):
-    """Attach outcome 1-6 and flags U/T/X to each record (protocol §9.1)."""
+    """Attach outcome 1-6 and flags U/T/X to each record (protocol §9.1), using the final
+    attempt's serve tick; every attempt's oracle authorization is attached as
+    `attempt_auth` (audit of per-attempt authorization, §12.1 E)."""
     for r in records:
-        s = oracle[f"{r['item_id']}|{r['t_serve']}|{r['principal']}"]
-        u = oracle[f"{r['item_id']}|{r['t_use']}|{r['principal']}"]
+        r["attempt_auth"] = [bool(oracle[_qid(r, tr["attempt"], "s")][1]) for tr in r["attempt_trace"]]
+        final = _qid(r, 0, "s") if (r["action"] == "abstain" and r["path"] == "fence_retry_failed") \
+            else _qid(r, r["attempts"], "s")
+        s = oracle[final]
+        u = oracle[_qid(r, r["attempts"], "u")]
         truth_s, auth_s, answerable = s
         truth_u, auth_u, _ = u
         served = r["action"] in ("serve_stored", "serve_fresh")
@@ -93,7 +112,8 @@ def world_summary(records, extra):
     agg = {}
     for r in records:
         k = (r["policy"], r["config_index"])
-        a = agg.setdefault(k, {"R": 0, "o": [0] * 7, "U": 0, "T": 0, "X": 0, "served": 0, "cu": 0.0})
+        a = agg.setdefault(k, {"R": 0, "o": [0] * 7, "U": 0, "T": 0, "X": 0, "served": 0, "cu": 0.0,
+                               "lat_ms": 0.0, "lat_ms_max": 0.0})
         a["R"] += 1
         a["o"][r["outcome"]] += 1
         a["U"] += int(r["flag_U"])
@@ -101,6 +121,8 @@ def world_summary(records, extra):
         a["X"] += int(r["flag_X"])
         a["served"] += int(r["action"].startswith("serve"))
         a["cu"] += r["cu_total"]
+        a["lat_ms"] += r["latency_ms"]            # §8.4: separate from CU
+        a["lat_ms_max"] = max(a["lat_ms_max"], r["latency_ms"])
     for k, a in agg.items():
         a["cu"] += extra.get(k, 0.0)
         a["CA"] = sum(1 for r in records if (r["policy"], r["config_index"]) == k and r["outcome"] in (1, 3)

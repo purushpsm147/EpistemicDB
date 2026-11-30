@@ -27,9 +27,15 @@ def main(argv):
         from .oracle_b import evaluate
     else:
         raise SystemExit("evaluator must be A or B")
-    res = evaluate(w, queries)
+    import time
+    stats = {}
+    c0 = time.process_time()
+    res = evaluate(w, queries, stats)
+    stats["cpu_total"] = time.process_time() - c0
+    stats["cpu_value"] = stats["cpu_total"] - stats["cpu_auth"]
     with open(opath, "w") as fh:
-        json.dump({k: [_jsonable(v[0]), bool(v[1]), bool(v[2])] for k, v in res.items()}, fh, sort_keys=True)
+        json.dump({"answers": {k: [_jsonable(v[0]), bool(v[1]), bool(v[2])] for k, v in res.items()},
+                   "stats": stats}, fh, sort_keys=True)
     return 0
 
 

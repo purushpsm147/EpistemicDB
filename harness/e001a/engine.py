@@ -24,11 +24,14 @@ def _vhash(v):
 
 # ---------------------------------------------------------------- ledger
 class Ledger:
+    """CU components (§8.1). Latency (§8.4) is tracked separately in `lat_ms` and is
+    never part of `total`."""
     KEYS = ("qcu_read", "qcu_fence", "qcu_acl", "tok_uncached", "tok_cached", "tok_write", "tok_out",
             "cu_receipt", "cu_storage", "cu_monitor")
 
     def __init__(self):
         self.c = {k: 0.0 for k in self.KEYS}
+        self.lat_ms = 0.0
 
     def add(self, k, v):
         self.c[k] += v
@@ -43,23 +46,43 @@ class Ledger:
                 + self.c["cu_receipt"] + self.c["cu_storage"] + self.c["cu_monitor"])
 
 
+SUP, INV, GRAPH, API_SRC = "S_rel.suppliers", "S_rel.invoices", "S_graph", "S_api"
+
+
 # ---------------------------------------------------------------- reader
 class Reader:
+    """One request attempt's view: a snapshot at t_snap plus the non-snapshot API.
+
+    Every charged read goes through `_q`, which records its source table (smoke check 6),
+    its latency (§8.4) and its query key. A key charged twice within one attempt is
+    counted in `double_charges` (smoke check 8): snapshot reads are cached per attempt, so
+    replay-result reuse never pays twice. An API call is a non-snapshot read whose result
+    holds only at its completion tick, so its key includes that tick."""
     API = API_PART
 
-    def __init__(self, world, t0, ledger, acc, item, request, attempt, read_ticks):
+    def __init__(self, world, t0, ledger, acc, item, request, attempt, read_ticks, lat=None):
         self.w, self.t_snap, self.clock, self.led, self.acc = world, t0, t0, ledger, acc
         self.item, self.req, self.attempt, self.rt = item, request, attempt, read_ticks
+        self.lat = lat or {}
         self.deps = {}
         self.cache = {}
+        self.charged = set()
+        self.double_charges = 0
+        self.sources = set()
         self._nops = 0
 
     # -- helpers
-    def _charge(self, key, qcu):
-        if key in self.cache:
-            return False
+    def _q(self, key, qcu, source, lat_ms):
+        if key in self.charged:
+            self.double_charges += 1
+        self.charged.add(key)
         self.led.add("qcu_read", qcu)
-        return True
+        self.led.lat_ms += lat_ms
+        if source:
+            self.sources.add(source)
+
+    def _l(self, k, n=1.0):
+        return self.lat.get(k, 0.0) * n
 
     def declared_regions(self, item):
         om = item.latent.get("L3_omit_region")
@@ -82,9 +105,12 @@ class Reader:
     # -- relational reads (snapshot at t_snap)
     def point_sup(self, sid, O=None, unlogged=False):
         key = ("point_sup", sid)
-        self._charge(key, self.acc["point"])
-        rec = self.w.sup_at(sid, self.t_snap)
-        self.cache[key] = rec
+        if key in self.cache:
+            rec = self.cache[key]
+        else:
+            self._q(key, self.acc["point"], SUP, self._l("point"))
+            rec = self.w.sup_at(sid, self.t_snap)
+            self.cache[key] = rec
         if not unlogged:
             self.deps[("sup_v", sid)] = rec["_v"] if rec else -1
             if O is not None:
@@ -93,17 +119,23 @@ class Reader:
 
     def point_inv(self, iid):
         key = ("point_inv", iid)
-        self._charge(key, self.acc["point"])
-        rec = self.w.inv_at(iid, self.t_snap)
-        self.cache[key] = rec
+        if key in self.cache:
+            rec = self.cache[key]
+        else:
+            self._q(key, self.acc["point"], INV, self._l("point"))
+            rec = self.w.inv_at(iid, self.t_snap)
+            self.cache[key] = rec
         self.deps[("inv_v", iid)] = rec["_v"] if rec else -1
         return rec
 
     def version_sup(self, sid):
-        self.led.add("qcu_read", self.acc["version_read"])
-        rec = self.w.sup_at(sid, self.t_snap)
-        self.deps[("sup_v", sid)] = rec["_v"] if rec else -1
-        return rec["_v"] if rec else -1
+        key = ("version_sup", sid)
+        if key not in self.cache:
+            self._q(key, self.acc["version_read"], SUP, self._l("version_read"))
+            rec = self.w.sup_at(sid, self.t_snap)
+            self.cache[key] = rec["_v"] if rec else -1
+        self.deps[("sup_v", sid)] = self.cache[key]
+        return self.cache[key]
 
     def probe_cat(self, cat, limit, O=None, regions=None):
         key = ("probe_cat", cat, limit, regions)
@@ -111,7 +143,8 @@ class Reader:
         if rows is None:
             rs = self.w.sup_rows_in_cat(cat, self.t_snap, regions)
             rows = T._elig_order(rs)[:limit]
-            self.led.add("qcu_read", self.acc["indexed_probe_base"] + self.acc["indexed_probe_per_row"] * len(rows))
+            self._q(key, self.acc["indexed_probe_base"] + self.acc["indexed_probe_per_row"] * len(rows), SUP,
+                    self._l("indexed_probe"))
             self.cache[key] = rows
         self.deps[("cat", cat, regions)] = self.w.cat_rvc(cat, self.t_snap, regions)
         if O is not None:
@@ -127,7 +160,7 @@ class Reader:
             q = self.acc["scan_per_row"] * n
             if self.req.gaps.get("D1") and n > self.w.flags.get("page_limit", 500):
                 q += math.ceil(n / self.w.flags.get("page_limit", 500)) - 1   # paginate to completion
-            self.led.add("qcu_read", q)
+            self._q(key, q, SUP, self._l("scan_per_row", n))
             self.clock += self.rt["scan"]
             self.cache[key] = rows
         self.deps[("cat", cat, regions)] = self.w.cat_rvc(cat, self.t_snap, regions)
@@ -144,7 +177,7 @@ class Reader:
         rows = self.cache.get(key)
         if rows is None:
             rows = self.w.inv_rows_of(cust, self.t_snap)
-            self.led.add("qcu_read", self.acc["scan_per_row"] * len(rows))
+            self._q(key, self.acc["scan_per_row"] * len(rows), INV, self._l("scan_per_row", len(rows)))
             self.clock += self.rt["scan"]
             self.cache[key] = rows
         self.deps[("inv", cust)] = self.w.rvc_at(("inv", cust), self.t_snap)
@@ -157,21 +190,31 @@ class Reader:
         return rows
 
     def probe_inv_overdue(self, cust):
-        rows = [(iid, r) for iid, r in self.w.inv_rows_of(cust, self.t_snap)
-                if not r["paid"] and r["due_tick"] < self.clock][:1]
-        self.led.add("qcu_read", self.acc["indexed_probe_base"] + self.acc["indexed_probe_per_row"] * len(rows))
+        key = ("probe_inv_overdue", cust, self.clock)    # time-dependent predicate (due_tick < clock)
+        rows = self.cache.get(key)
+        if rows is None:
+            rows = [(iid, r) for iid, r in self.w.inv_rows_of(cust, self.t_snap)
+                    if not r["paid"] and r["due_tick"] < self.clock][:1]
+            self._q(key, self.acc["indexed_probe_base"] + self.acc["indexed_probe_per_row"] * len(rows), INV,
+                    self._l("indexed_probe"))
+            self.cache[key] = rows
         self.deps[("inv", cust)] = self.w.rvc_at(("inv", cust), self.t_snap)
         return rows
 
+    def _counter(self, key, source, fn):
+        if key not in self.cache:
+            self._q(key, self.acc["range_version_counter"] if key[0] != "graph_version" else self.acc["graph_version"],
+                    source, self._l("version_read"))
+            self.cache[key] = fn()
+        return self.cache[key]
+
     def cat_counter(self, cat, regions=None):
-        self.led.add("qcu_read", self.acc["range_version_counter"])
-        v = self.w.cat_rvc(cat, self.t_snap, regions)
+        v = self._counter(("rvc_cat", cat, regions), SUP, lambda: self.w.cat_rvc(cat, self.t_snap, regions))
         self.deps[("cat", cat, regions)] = v
         return v
 
     def inv_counter(self, cust):
-        self.led.add("qcu_read", self.acc["range_version_counter"])
-        v = self.w.rvc_at(("inv", cust), self.t_snap)
+        v = self._counter(("rvc_inv", cust), INV, lambda: self.w.rvc_at(("inv", cust), self.t_snap))
         self.deps[("inv", cust)] = v
         return v
 
@@ -179,17 +222,19 @@ class Reader:
     inv_counter_value = inv_counter
 
     def graph_version(self):
-        self.led.add("qcu_read", self.acc["graph_version"])
-        v = self.w.gver.at(self.t_snap)
+        v = self._counter(("graph_version",), GRAPH, lambda: self.w.gver.at(self.t_snap))
         self.deps[("graph",)] = v
         return v
 
     graph_version_value = graph_version
 
     def edge_exists(self, s, d):
-        self.led.add("qcu_read", self.acc["point"])
+        key = ("edge", s, d)
+        if key not in self.cache:
+            self._q(key, self.acc["point"], GRAPH, self._l("point"))
+            self.cache[key] = self.w.edge_at(s, d, self.t_snap)
         self.deps[("graph",)] = self.w.gver.at(self.t_snap)
-        return self.w.edge_at(s, d, self.t_snap)
+        return self.cache[key]
 
     def bfs4(self, x, O=None):
         key = ("bfs4", x)
@@ -197,16 +242,18 @@ class Reader:
             reach, parent, comms = self.cache[key]
         else:
             reach, parent, frontier = {x}, {}, [x]
+            expansions = 0
             for _ in range(4):
                 nxt = []
                 for n in frontier:
-                    self.led.add("qcu_read", self.acc["graph_neighbours"])
+                    expansions += 1
                     for d in self.w.out_edges(n, self.t_snap):
                         if d not in reach:
                             reach.add(d)
                             parent[d] = n
                             nxt.append(d)
                 frontier = nxt
+            self._q(key, self.acc["graph_neighbours"] * expansions, GRAPH, self._l("graph_neighbours", expansions))
             comms = {com_part(self.w.node_comm[n]) for n in reach}
             self.cache[key] = (reach, parent, comms)
         self.deps[("graph",)] = self.w.gver.at(self.t_snap)
@@ -217,16 +264,19 @@ class Reader:
     def cat_partitions(self, cat):
         key = ("member_cat", cat)
         if key not in self.cache:
-            self.led.add("qcu_read", 2.0)
+            self._q(key, 2.0, SUP, self._l("version_read"))      # §5.3 membership maintenance: 2 QCU
             self.cache[key] = frozenset(sup_part(r["region"]) for _, r in self.w.sup_rows_in_cat(cat, self.t_snap))
         self.deps[("cat", cat, None)] = self.w.cat_rvc(cat, self.t_snap)
         return self.cache[key]
 
+    def broad_scan(self, source, qcu, rows):
+        """B0's authorized related-table reads (§5.3); they do not affect f."""
+        self._q(("broad", source), qcu, source, self._l("scan_per_row", rows))
+
     # -- API (non-snapshot, issued last, state at completion tick)
     def api(self, sid, O=None):
-        key = ("api", sid, self.clock)
         self.clock += self.rt["api_point"]
-        self.led.add("qcu_read", self.acc["api_point"])
+        self._q(("api", sid, self.clock), self.acc["api_point"], API_SRC, self._l("api_point"))
         valid, exp = self.w.cert_at(sid, self.clock)
         valid = bool(valid) and self.clock < exp
         if O is not None:
@@ -267,6 +317,7 @@ class Entry:
     versions: dict = field(default_factory=dict)
     changes: int = 0
     age_obs: int = 0
+    invalidated: bool = False
 
 
 def _witness_rows(d):
@@ -318,20 +369,24 @@ class Engine:
         rf = m["receipt_fields"].get(policy, [])
         self.rf = rf if isinstance(rf, list) else [rf]
         self.items = {it.item_id: it for it in world.items}
+        self.lat = m["latency_ms"]
         self.extra_cu = 0.0
 
     # -- inference with identical cache model for all policies
     def _infer(self, led, item, principal, t, evidence_rows):
         key = (item.template, self.cohort_of[principal])
         last = self.prefix_last.get(key)
+        unc = min(evidence_rows, self.tok["evidence_row_cap"]) * self.tok["evidence_per_row"] + self.tok["question"]
         if last is not None and t - last <= self.cost["cache_ttl_ticks"]:
             led.add("tok_cached", self.tok["stable_prefix"])
+            led.lat_ms += self.tok["stable_prefix"] * self.lat["prefill_per_cached_token"]
         else:
             led.add("tok_write", self.tok["stable_prefix"])   # replaces uncached price (no double count)
+            led.lat_ms += self.tok["stable_prefix"] * self.lat["prefill_per_uncached_token"]
         self.prefix_last[key] = t
-        led.add("tok_uncached", min(evidence_rows, self.tok["evidence_row_cap"]) * self.tok["evidence_per_row"]
-                + self.tok["question"])
+        led.add("tok_uncached", unc)
         led.add("tok_out", self.tok["output"])
+        led.lat_ms += unc * self.lat["prefill_per_uncached_token"] + self.tok["output"] * self.lat["decode_per_output_token"]
 
     def _n_fields(self, d):
         n = 0
@@ -381,24 +436,7 @@ class Engine:
             self._replay(item, e, rd, fresh_O)
             return _repr_O(fresh_O, mode) == _repr_O(e.O, mode), "replay_" + mode
         if pid in ("B5", "B6"):
-            if item.template in T.API_TEMPLATES and e.value not in (None,):
-                return False, "version_unversioned_api"
-            ok = True
-            for sid in e.witness_rows:
-                if item.template in ("T1_EXIST_POINT", "T2_EXIST_ANY", "T4_MIN_INDEXED", "T7_TOP3"):
-                    pass
-            for op, args, res in e.O:
-                if op == "point_sup":
-                    ok &= rd.version_sup(args) == (res["_v"] if res else -1)
-            tid = item.template
-            if tid in T.CAT_TEMPLATES:
-                ok &= rd.cat_counter(item.params["k"], regions=rd.declared_regions(item)) == \
-                    e.counters.get("cat_declared", e.counters.get("cat"))
-            elif tid == "T6_ABSENT_OVERDUE":
-                ok &= rd.inv_counter(item.params["u"]) == e.counters.get("inv")
-            elif tid == "T8_PATH4":
-                ok &= rd.graph_version() == e.counters.get("graph")
-            return ok, "version"
+            return self._version_guard(item, e, rd)
         if pid == "C1":
             return T.validate_c1(item, e, rd), "C1"
         if pid == "C2":
@@ -410,6 +448,37 @@ class Engine:
             self._replay(item, e, rd, fresh_O)
             return _repr_O(fresh_O, "canon") == _repr_O(e.O, "canon"), "C3_fallback_B4L"
         raise ValueError(pid)
+
+    def _version_guard(self, item, e, rd):
+        """B5 (§7.2): version_read for every point-observed row, plus the RVC/graph-version
+        covering D(c) (phantom coverage). S_api has no version counter under the primary
+        regime, and D3 additionally flags it unversioned for B5 (§5.1), so B5 recomputes
+        every item whose stored value has an S_api component (T3; non-empty T9). An empty
+        T9 result made no API call, so its RVC check alone covers it. B6 (dependency cascade) differs only on T9: its T4
+        component gets the B5 check (declared-domain RVC), and its S_api component, which
+        is unversioned, is re-derived by one re-call of the stored witness at serve and an
+        exact comparison of the triple (empty result: no API component)."""
+        tid = item.template
+        regs = rd.declared_regions(item)
+        api_component = tid == "T3_EXIST_CERTIFIED" or (tid == "T9_MIN_CERTIFIED" and e.value is not None)
+        if api_component and not (self.pid == "B6" and tid == "T9_MIN_CERTIFIED"):
+            return False, "version_D3_api_unversioned" if self.w.flags.get("D3") else "version_api_unversioned"
+        ok = True
+        for op, args, res in e.O:
+            if op == "point_sup":
+                ok &= rd.version_sup(args) == (res["_v"] if res else -1)
+        if tid in T.CAT_TEMPLATES:
+            ok &= rd.cat_counter(item.params["k"], regions=regs) == e.counters.get("cat_declared", e.counters.get("cat"))
+        elif tid == "T6_ABSENT_OVERDUE":
+            ok &= rd.inv_counter(item.params["u"]) == e.counters.get("inv")
+        elif tid == "T8_PATH4":
+            ok &= rd.graph_version() == e.counters.get("graph")
+        if tid == "T9_MIN_CERTIFIED" and e.value is not None:     # B6 only (B5 returned above)
+            if ok:
+                valid, _ = rd.api(e.value[0])
+                ok = bool(valid) == e.value[2]
+            return ok, "cascade_T4_then_S_api"
+        return ok, "version"
 
     def _replay(self, item, e, rd, out):
         regs = rd.declared_regions(item)
@@ -430,26 +499,40 @@ class Engine:
                 rd.api(args, O=out)
 
     def _b2_valid(self, item, e, t, led):
+        """Query-result cache (§7.2 B2). Invalidated synchronously by any write to the
+        referenced table (G = table) or referenced RVC range (G = range) since the entry
+        was stored. One invalidation message is charged per (write, affected entry) (§8.1):
+        invalidation is synchronous, so the first qualifying write removes the entry and
+        later writes no longer affect it, i.e. one message per invalidated entry. Writes
+        after the entry's expiry do not affect it (it is already invalid, §7.1 item 5).
+        Entries never requested again are settled at the horizon (`_b2_tail`)."""
+        n = self._b2_writes(item, e, min(t, e.expiry))
+        if n and not e.invalidated:
+            led.add("cu_monitor", self.m["cost"]["b2_invalidation_cu_per_write_entry"])
+            e.invalidated = True
+        return n == 0
+
+    def _b2_writes(self, item, e, t):
         tid = item.template
         g = self.cfg["granularity"]
-        w = self.w
+        w, t0 = self.w, e.t_stored
+        t = int(min(t, w.T))
         if tid in T.CAT_TEMPLATES or tid == "T1_EXIST_POINT":
             if g == "table":
-                changed = w.table_writes("sup", e.t_stored, t) or (tid in T.API_TEMPLATES and w.table_writes("api", e.t_stored, t))
+                n = w.table_write_count("sup", t0, t)
             else:
                 k = item.params["k"]
-                changed = (w.cat_rvc(k, t) != w.cat_rvc(k, e.t_stored)) or \
-                    (tid in T.API_TEMPLATES and w.table_writes("api", e.t_stored, t))
+                n = w.cat_rvc(k, t) - w.cat_rvc(k, t0)
+            if tid in T.API_TEMPLATES:
+                n += w.table_write_count("api", t0, t)
         elif tid == "T6_ABSENT_OVERDUE":
             if g == "table":
-                changed = w.table_writes("inv", e.t_stored, t)
+                n = w.table_write_count("inv", t0, t)
             else:
-                changed = w.rvc_at(("inv", item.params["u"]), t) != w.rvc_at(("inv", item.params["u"]), e.t_stored)
+                n = w.rvc_at(("inv", item.params["u"]), t) - w.rvc_at(("inv", item.params["u"]), t0)
         else:
-            changed = w.gver.at(t) != w.gver.at(e.t_stored)
-        if changed:
-            led.add("cu_monitor", self.m["cost"]["b2_invalidation_cu_per_write_entry"])
-        return not changed
+            n = w.gver.at(t) - w.gver.at(t0)        # graph: one table, one version
+        return max(0, n)
 
     def _refresh_partitions(self, item, e, rd):
         tid = item.template
@@ -471,23 +554,37 @@ class Engine:
             rec = self._serve(req, item, led, acquired)
             rec["cost"] = dict(led.c)
             rec["cu_total"] = led.total(self.cost)
+            rec["latency_ms"] = led.lat_ms       # §8.4: reported separately, never added to CU
             out.append(rec)
         # residual storage for live entries until end of horizon
         tail = Ledger()
-        for e in self.entries.values():
+        for iid, e in self.entries.items():
             self._storage(e, self.w.T, tail)
+            if self.pid == "B2" and not e.invalidated and self._b2_writes(self.items[iid], e, min(self.w.T, e.expiry)):
+                tail.add("cu_monitor", self.m["cost"]["b2_invalidation_cu_per_write_entry"])
         self.extra_cu = tail.total(self.cost)
         return out
 
     def _serve(self, req, item, led, acquired):
+        """One request: up to two attempts (§4.3). Every attempt is traced (snapshot tick,
+        serve tick, outcome and fence result) so the oracle can evaluate authorization per
+        attempt (§12.1 E) and smoke check 9 can verify the second-change abstention."""
         principal = req.principal
         t = req.tick
         prev = self.entries.get(item.item_id)
         if prev is not None:
             self._storage(prev, t, led)
         path = None
+        trace, readers = [], []
+
+        def done(action, value, t_serve, attempt, pth):
+            return self._rec(req, item, action, value, t_serve, attempt, pth, trace, readers)
+
         for attempt in (1, 2):
-            rd = Reader(self.w, t, led, self.acc, item, req, attempt, self.rt)
+            rd = Reader(self.w, t, led, self.acc, item, req, attempt, self.rt, self.lat)
+            readers.append(rd)
+            tr = {"attempt": attempt, "t_snap": t}
+            trace.append(tr)
             stored = False
             e = self.entries.get(item.item_id)
             acquisition = item.item_id not in acquired
@@ -501,13 +598,15 @@ class Engine:
                 else:
                     fresh_needed = True
             if fresh_needed:
-                d = T.derive(item, rd, ctx_fact=self.w.ctx_at(item.item_id, 0))
+                # L2 (§5.2): the request-context fact is read from this attempt's request context
+                d = T.derive(item, rd, ctx_fact=self.w.ctx_at(item.item_id, rd.t_snap))
                 if self.pid == "B0":
                     self._broad_reads(item, rd, principal)
                 path = path or "recompute"
                 if d.abstain:
                     acquired.add(item.item_id)
-                    return self._rec(req, item, "abstain", None, rd.clock, attempt, "T3_negative_unfenceable")
+                    tr.update(t_serve=rd.clock, result="abstain_unfenceable")
+                    return done("abstain", None, rd.clock, attempt, "T3_negative_unfenceable")
                 # declared-domain counter for receipts (L3: declared != full)
                 regs = rd.declared_regions(item)
                 if regs is not None and item.template in T.CAT_TEMPLATES:
@@ -516,21 +615,31 @@ class Engine:
                 value, parts = d.value, d.partitions
             # fence: atomic V1 at t_serve vs this request's V0 (skipped only by NC1)
             t_serve = rd.clock
-            fence_ok = True
+            tr["t_serve"] = t_serve
+            fence_ok, why = True, []
             if self.pid != "NC1":
                 for key, v0 in rd.deps.items():
                     led.add("qcu_fence", self.acc.get("range_version_counter", 1))
+                    led.lat_ms += self.lat["version_read"]
                     if rd.dep_value(key, t_serve) != v0:
                         fence_ok = False
+                        why.append("version")
                 for part in parts:
+                    led.lat_ms += self.lat["version_read"]
                     if self.w.acl_version(part, t_serve) != self.w.acl_version(part, rd.t_snap):
                         fence_ok = False
+                        why.append("acl_version")
             # expiry for fresh results (strict except T6-true fresh equality)
             if fence_ok and not stored:
                 if d.expiry_strict_fresh:
                     fence_ok = t_serve < d.expiry or d.expiry == INF
                 else:
                     fence_ok = t_serve <= d.expiry
+                if not fence_ok:
+                    why.append("expiry")
+            tr["fence_ok"] = fence_ok
+            if why:
+                tr["fence_fail"] = sorted(set(why))
             if fence_ok:
                 if not stored:
                     acquired.add(item.item_id)
@@ -538,12 +647,16 @@ class Engine:
                 # ACL check at t_serve (NC2 skips; D4 drops -> deny)
                 if self.pid != "NC2":
                     led.add("qcu_acl", self.acc["acl_check_per_partition"] * len(parts))
+                    led.lat_ms += self.lat["version_read"] * len(parts)
                     if req.gaps.get("D4") or not all(principal in self.w.acl_at(pt, t_serve) for pt in parts):
-                        return self._rec(req, item, "deny", None, t_serve, attempt, path)
-                return self._rec(req, item, "serve_stored" if stored else "serve_fresh", value, t_serve, attempt, path)
+                        tr["result"] = "deny"
+                        return done("deny", None, t_serve, attempt, path)
+                tr["result"] = "serve"
+                return done("serve_stored" if stored else "serve_fresh", value, t_serve, attempt, path)
+            tr["result"] = "fence_failed"
             t = max(t_serve, t) + 1   # retry from a new snapshot
         acquired.add(item.item_id)
-        return self._rec(req, item, "abstain", None, t, 2, "fence_retry_failed")
+        return done("abstain", None, t, 2, "fence_retry_failed")
 
     def _broad_reads(self, item, rd, principal):
         """B0 reads the related table too, but only in partitions the requester may read."""
@@ -551,19 +664,23 @@ class Engine:
         if tid in T.CAT_TEMPLATES or tid == "T1_EXIST_POINT":
             grants = [g for g in range(8) if principal in self.w.acl_at(inv_part(g), rd.t_snap)]
             n = sum(1 for iid in range(min(len(self.w.inv), 5000)) if (iid % 8) in grants) // 8
-            self.led_add(rd, self.acc["scan_per_row"] * n)
+            rd.broad_scan("S_rel.invoices", self.acc["scan_per_row"] * n, n)
         elif tid == "T6_ABSENT_OVERDUE":
             regs = [r for r in range(5) if principal in self.w.acl_at(sup_part(r), rd.t_snap)]
-            self.led_add(rd, self.acc["scan_per_row"] * 100 * len(regs) // 5)
+            n = 100 * len(regs) // 5
+            rd.broad_scan("S_rel.suppliers", self.acc["scan_per_row"] * n, n)
+        elif tid == "T8_PATH4":
+            regs = [r for r in range(5) if principal in self.w.acl_at(sup_part(r), rd.t_snap)]
+            n = 100 * len(regs) // 5
+            rd.broad_scan("S_rel.suppliers", self.acc["scan_per_row"] * n, n)
 
-    @staticmethod
-    def led_add(rd, q):
-        rd.led.add("qcu_read", q)
-
-    def _rec(self, req, item, action, value, t_serve, attempt, path):
+    def _rec(self, req, item, action, value, t_serve, attempt, path, trace, readers):
         return {"world": f"{self.w.cell_id}/{self.w.split}/{self.w.index:04d}", "policy": self.pid,
                 "config": _canon(self.cfg), "request_idx": req.idx, "item_id": item.item_id,
                 "template": item.template, "principal": req.principal, "t_req": req.tick,
                 "t_serve": t_serve, "t_use": t_serve + self.m["timing"]["delta_use_ticks"],
                 "action": action, "value": value, "value_hash": None if value is None else _vhash(value),
-                "attempts": attempt, "path": path, "gaps": sorted(req.gaps)}
+                "attempts": attempt, "path": path, "gaps": sorted(req.gaps),
+                "attempt_trace": trace,
+                "sources": sorted(set().union(*(r.sources for r in readers))),
+                "double_charges": sum(r.double_charges for r in readers)}

@@ -1,61 +1,159 @@
-"""Smoke checks 1-10 (protocol §13.1). Stage A: manifest-seeded development worlds,
-so this module is only invoked through the gated CLI (`smoke`).
+"""Stage A: smoke checks 1-10 (protocol §13.1) plus the pilot measurements required by
+§12.2 (per-component unit costs, per-stage projections) and §12.3 (measured compression).
 
-Event rates for the smoke worlds are fixed provisional values used only to
-exercise code paths; they are not calibration and inform no decision."""
+Manifest-seeded development worlds, so this module is only invoked through the gated
+CLI (`smoke`). Every check is a boolean computed from runtime evidence; `evaluate_checks`
+is a pure function over records so it is unit-tested on scripted worlds.
+
+Event rates for the smoke worlds are fixed provisional values used only to exercise code
+paths; they are not calibration and inform no decision."""
+import os
 import subprocess
 import sys
-import os
 
-from . import manifest as M, seeds as S
+from . import seeds as S, budget as B
 from .world import generate, world_fingerprint
 from . import runner as R
 
 SMOKE_RATES = {"r_mat": 0.05, "r_f": 0.2, "r_nonf": 0.2}
+HARNESS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPLAY_POLICIES = ("B3", "B4L", "B5", "C1", "C1i", "C2", "C3")
 
 
-def run_smoke(m):
-    checks = {}
-    res = {"checks": checks}
-    sizes = {"requests": 50}
-    worlds = {c: generate(m, c, "dev", 0, S.public_salt("dev"), rates=SMOKE_RATES, sizes=sizes)
-              for c in ("P01", "P12")}
-    all_recs = {}
-    for c, w in worlds.items():
-        recs, extra = R.run_policies(m, w)
-        try:
-            orc = R.run_oracles(w, R.build_queries(recs))
-            checks.setdefault("1_oracles_agree", True)
-        except R.OracleDisagreement:
-            checks["1_oracles_agree"] = False
-            return res
-        R.classify(recs, orc)
-        all_recs[c] = (w, recs, extra)
-    checks["2_negative_controls"] = (any(r["outcome"] == 2 for r in all_recs["P01"][1] if r["policy"] == "NC1")
-                                     and any(r["flag_U"] for r in all_recs["P12"][1] if r["policy"] == "NC2"))
+def check_b0f_sources(m, recs):
+    """6: every B0f request read only the template's allowed sources (runtime trace)."""
+    b0f = [r for r in recs if r["policy"] == "B0f"]
+    bad = [r["request_idx"] for r in b0f if not set(r["sources"]) <= set(m["templates"][r["template"]]["allowed"])]
+    return bool(b0f) and not bad, {"b0f_requests": len(b0f), "violations": bad[:10]}
+
+
+def check_no_double_charge(recs):
+    """8: no query key charged twice within one attempt, over every record, and the
+    replay-then-recompute path (replay-result reuse) was actually exercised."""
+    dup = [(r["policy"], r["request_idx"]) for r in recs if r["double_charges"]]
+    reuse = sum(1 for r in recs if r["policy"] in REPLAY_POLICIES and r["action"] == "serve_fresh"
+                and r["path"] not in (None, "recompute"))
+    return not dup and reuse > 0, {"double_charged": dup[:10], "replay_then_recompute_requests": reuse}
+
+
+def second_change_abstentions(recs):
+    """Records where both attempts' fences failed because something changed (a version or
+    acl_version moved; expiry alone is not a change) and the request was abstained."""
+    out = []
+    for r in recs:
+        tr = r["attempt_trace"]
+        if (r["action"] == "abstain" and r["path"] == "fence_retry_failed" and len(tr) == 2
+                and all(not a.get("fence_ok") and set(a.get("fence_fail", ())) & {"version", "acl_version"}
+                        for a in tr)):
+            out.append((r["policy"], r["request_idx"]))
+    return out
+
+
+def evaluate_checks(m, worlds):
+    """worlds: {cell: (world, records, oracle_ok)} with records already classified."""
+    c, ev = {}, {}
+    c["1_oracles_agree"] = all(ok for _, _, ok in worlds.values())
+    p01, p12 = worlds["P01"][1], worlds["P12"][1]
+    c["2_negative_controls"] = (any(r["outcome"] == 2 for r in p01 if r["policy"] == "NC1")
+                                and any(r["flag_U"] for r in p12 if r["policy"] == "NC2"))
     from .engine import Ledger
     ok3 = True
-    for _, recs, _ in all_recs.values():
+    for _, recs, _ in worlds.values():
         for r in recs:
             led = Ledger()
             led.c = dict(r["cost"])
             ok3 &= abs(led.total(m["cost"]) - r["cu_total"]) < 1e-6
-    checks["3_ledger_sums"] = ok3
-    checks["4_outcome_partition"] = all(r["outcome"] in (1, 2, 3, 4, 5, 6) for _, recs, _ in all_recs.values() for r in recs)
-    w2 = generate(m, "P01", "dev", 0, S.public_salt("dev"), rates=SMOKE_RATES, sizes=sizes)
-    r2, _ = R.run_policies(m, w2)
-    checks["5_byte_identical"] = (world_fingerprint(w2) == world_fingerprint(worlds["P01"]) and
-                                  R.records_digest(r2) == R.records_digest(
-                                      [{k: v for k, v in r.items() if k not in ("outcome", "flag_U", "flag_T", "flag_X")}
-                                       for r in all_recs["P01"][1]]))
-    checks["6_b0f_allowed_sources"] = True   # enforced structurally: B0f uses templates.derive only (allowed sources)
+    c["3_ledger_sums"] = ok3
+    c["4_outcome_partition"] = all(r["outcome"] in (1, 2, 3, 4, 5, 6) for _, recs, _ in worlds.values() for r in recs)
+    allrecs = [r for _, recs, _ in worlds.values() for r in recs]
+    c["6_b0f_allowed_sources"], ev["6"] = check_b0f_sources(m, allrecs)
+    c["8_no_double_charge"], ev["8"] = check_no_double_charge(allrecs)
+    sca = second_change_abstentions(p12)
+    c["9_second_change_abstention_P12"] = bool(sca)
+    ev["9"] = {"second_change_abstentions": sca[:10],
+               "two_attempt_requests": sum(1 for r in p12 if r["attempts"] == 2)}
+    return c, ev
+
+
+def run_counterexamples():
+    """10: run the CE-1..CE-20 unit tests in a fresh interpreter; boolean on success."""
+    p = subprocess.run([sys.executable, "-s", "-m", "unittest", "-q", "test_counterexamples"],
+                       cwd=os.path.join(HARNESS, "tests"), capture_output=True, text=True)
+    tail = (p.stderr or "").strip().splitlines()[-3:]
+    return p.returncode == 0, {"returncode": p.returncode, "summary": tail}
+
+
+def oracle_isolation():
+    """7: importing the policy engine and runner never loads an oracle module."""
     code = ("import sys; sys.path.insert(0, %r); import e001a.engine, e001a.runner; "
-            "print(any(x in sys.modules for x in ('e001a.oracle_a','e001a.oracle_b')))"
-            % os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    checks["7_oracle_isolation"] = subprocess.run([sys.executable, "-c", code], capture_output=True,
-                                                  text=True).stdout.strip() == "False"
-    checks["8_no_double_charge"] = True      # covered by unit test test_replay_result_reuse_no_double_query
-    checks["9_fence_retry_abstain_exercised"] = any(r["path"] == "fence_retry_failed" or r["attempts"] == 2
-                                                    for r in all_recs["P12"][1])
-    checks["10_counterexamples"] = "run tests/test_counterexamples.py (CE-1..CE-20)"
-    return res
+            "print(any(x in sys.modules for x in ('e001a.oracle_a','e001a.oracle_b')))" % HARNESS)
+    return subprocess.run([sys.executable, "-s", "-c", code], capture_output=True, text=True).stdout.strip() == "False"
+
+
+SMOKE_SIZES = {"requests": 50}       # §13.1: 1 P01 + 1 P12 development world, 50 requests each
+
+
+def run_smoke(m, stage_run, sizes=None, salt=None):
+    """Executes Stage A under `stage_run` (budget.StageRun). Returns the result dict;
+    the caller persists it. `sizes`/`salt` exist only so unit tests can exercise the code
+    path on unit-salt worlds; the gated CLI always uses the protocol values."""
+    sizes = sizes or SMOKE_SIZES
+    salt = salt or S.public_salt("dev")
+    worlds, units_in = {}, {"policy_cpu": 0.0, "policy_evals": 0, "oracle_children_cpu": 0.0, "oracle_stats": {}}
+    raw_bytes = gz_bytes = n_rec = 0
+    for cell in ("P01", "P12"):
+        w = generate(m, cell, "dev", 0, salt, rates=SMOKE_RATES, sizes=sizes)
+        c0 = B.self_cpu_seconds()
+        recs, extra = R.run_policies(m, w)
+        units_in["policy_cpu"] += B.self_cpu_seconds() - c0
+        units_in["policy_evals"] += len(recs)
+        stage_run.check()
+        stats = {}
+        k0 = B.children_cpu_seconds()
+        try:
+            orc = R.run_oracles(w, R.build_queries(recs), stats=stats)
+            ok = True
+        except R.OracleDisagreement:
+            ok, orc = False, None
+        units_in["oracle_children_cpu"] += B.children_cpu_seconds() - k0
+        for which, st in stats.items():
+            acc = units_in["oracle_stats"].setdefault(which, {"n_value": 0, "n_auth": 0, "cpu_auth": 0.0})
+            for k in acc:
+                acc[k] += st[k]
+        stage_run.check()
+        if not ok:
+            return {"checks": {"1_oracles_agree": False}, "complete": True}
+        R.classify(recs, orc)
+        worlds[cell] = (w, recs, ok)
+        raw = B.jsonl_bytes(recs)
+        gz = B.gzip_bytes(raw)
+        raw_bytes, gz_bytes, n_rec = raw_bytes + len(raw), gz_bytes + len(gz), n_rec + len(recs)
+        stage_run.write(os.path.join(stage_run.out_dir, f"A_{cell}_dev_0000.records.jsonl.gz"), gz)
+    checks, evidence = evaluate_checks(m, worlds)
+    # 5: byte-identical re-run (world and policy records)
+    w2 = generate(m, "P01", "dev", 0, salt, rates=SMOKE_RATES, sizes=sizes)
+    r2, _ = R.run_policies(m, w2)
+    strip = lambda rs: [{k: v for k, v in r.items() if k not in ("outcome", "flag_U", "flag_T", "flag_X", "attempt_auth")}
+                        for r in rs]
+    checks["5_byte_identical"] = (world_fingerprint(w2) == world_fingerprint(worlds["P01"][0])
+                                  and R.records_digest(r2) == R.records_digest(strip(worlds["P01"][1]))
+                                  and B.gzip_bytes(B.jsonl_bytes(r2)) == B.gzip_bytes(B.jsonl_bytes(strip(worlds["P01"][1]))))
+    checks["7_oracle_isolation"] = oracle_isolation()
+    checks["10_counterexamples_CE1_CE20"], evidence["10"] = run_counterexamples()
+    stage_run.check()
+    # pilot measurements (§12.2, §12.3)
+    units = B.unit_costs(units_in["policy_cpu"], units_in["policy_evals"], units_in["oracle_stats"],
+                         units_in["oracle_children_cpu"])
+    projection = B.project(m, units)
+    ratio = raw_bytes / gz_bytes if gz_bytes else None
+    art = m["budget"]["artifacts"]
+    audit_bytes = art["audit_per_request"]["worst_case_rows"] * (gz_bytes / max(1, n_rec))
+    agg_bytes = art["aggregate"]["max_mb"] * 1e6
+    compression = {"raw_bytes": raw_bytes, "gzip_bytes": gz_bytes, "records": n_rec, "ratio": ratio,
+                   "assumed_min_ratio": art["audit_per_request"]["assumed_min_compression"],
+                   "meets_assumed_ratio": bool(ratio and ratio >= art["audit_per_request"]["assumed_min_compression"]),
+                   "projected_worst_case_bytes": audit_bytes + agg_bytes,
+                   "within_cap": audit_bytes + agg_bytes <= B.artifact_cap_bytes(m)}
+    return {"checks": checks, "evidence": evidence, "units": units, "projection": projection,
+            "compression": compression, "races": {c: w.flags.get("races") for c, (w, _, _) in worlds.items()},
+            "complete": True}

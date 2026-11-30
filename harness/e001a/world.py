@@ -14,6 +14,7 @@ from .seeds import stream_seed, canonical_parent
 SUP_FCOLS = ("category", "eligible", "price")   # union of supplier template f-columns (excl. id)
 INV_FCOLS = ("customer", "paid", "due_tick")
 INF = math.inf
+L2_FLIP = 0.02          # protocol §5.2: fact changes at rate 0.02 per item-interval
 
 
 class Timeline:
@@ -87,6 +88,11 @@ class World:
         i = bisect.bisect_right(ts, t0)
         return i < len(ts) and ts[i] <= t1
 
+    def table_write_count(self, table, t0, t1):
+        """Number of writes to `table` with t0 < tick <= t1."""
+        ts = self.writes[table]
+        return bisect.bisect_right(ts, t1) - bisect.bisect_right(ts, t0)
+
     # ---------------- accessors (history index) ----------------
     def sup_at(self, sid, t):
         tl = self.sup.get(sid)
@@ -137,7 +143,7 @@ class World:
         out = []
         for sid in sorted(self.cat_rows.get(cat, ())):
             r = self.sup_at(sid, t)
-            if r is not None and (regions is None or r["region"] in regions):
+            if r is not None and r["category"] == cat and (regions is None or r["region"] in regions):
                 out.append((sid, r))
         return out
 
@@ -145,7 +151,7 @@ class World:
         out = []
         for iid in sorted(self.cust_rows.get(cust, ())):
             r = self.inv_at(iid, t)
-            if r is not None:
+            if r is not None and r["customer"] == cust:
                 out.append((iid, r))
         return out
 
@@ -166,9 +172,13 @@ class World:
             cur = dict(self.sup[sid].last())
             cur[fld] = val
             cur["_v"] += 1
+            prev = self.sup[sid].last()
             self.sup[sid].set(t, cur)
             if fld in SUP_FCOLS:
                 self._bump(("sup", cur["category"], cur["region"]), t)
+            if fld == "category" and prev["category"] != val:      # key move (§3.5 item 4): old range too
+                self._bump(("sup", prev["category"], prev["region"]), t)
+                self.cat_rows.setdefault(val, set()).add(sid)
         elif kind == "sup_ins":
             sid, rec = p
             rec = dict(rec, _v=1)
@@ -185,9 +195,13 @@ class World:
             cur = dict(self.inv[iid].last())
             cur[fld] = val
             cur["_v"] += 1
+            prev = self.inv[iid].last()
             self.inv[iid].set(t, cur)
             if fld in INV_FCOLS:
                 self._bump(("inv", cur["customer"]), t)
+            if fld == "customer" and prev["customer"] != val:      # key move (§3.5 item 4): old range too
+                self._bump(("inv", prev["customer"]), t)
+                self.cust_rows.setdefault(val, set()).add(iid)
         elif kind == "inv_ins":
             iid, rec = p
             rec = dict(rec, _v=1)
@@ -361,14 +375,39 @@ def generate(m, cell_id, split, index, salt_str, rates=None, sizes=None, overrid
         if gr.bernoulli(lat.get("L3", 0.0)) and "k" in it.params and it.template != "T1_EXIST_POINT":
             it.latent["L3_omit_region"] = gr.randint(0, sz["regions"] - 1)
 
-    # events
-    from .events import run_events
-    run_events(w, m, cell, rates, Rng(stream_seed("events", cell_id, split, index, salt_str)), sz)
+    # request slots (ticks, items) first, so that race windows are known to the event generator
+    from .requests import draw_request_slots, make_requests
+    from .events import run_events, race_schedule
+    req_seed = stream_seed("requests", cell_id, split, index, salt_str)
+    slots = draw_request_slots(w, Rng(req_seed), sz)
+    ev_seed = stream_seed("events", cell_id, split, index, salt_str)
+    races = race_schedule(w, m, cell, slots, Rng(ev_seed ^ 0x52414345), sz)
 
-    # requests
-    from .requests import make_requests
-    make_requests(w, m, cell, Rng(stream_seed("requests", cell_id, split, index, salt_str)),
+    # events (with races injected inside request validation windows)
+    run_events(w, m, cell, rates, Rng(ev_seed), sz, races=races)
+
+    # requests: principal sampling against the generated ACL history
+    make_requests(w, m, cell, slots, Rng(req_seed ^ 0x5052494E),
                   Rng(stream_seed("gaps", cell_id, split, index, salt_str) ^ 0x5DEECE66D), sz)
+
+    # L2 (§5.2): the request-context fact changes with probability L2_FLIP per item-interval
+    # (consecutive requests on the item), at a uniform tick inside the interval. Exact per
+    # interval, so it is generated after the requests, on the gaps stream (own cell id).
+    l2 = Rng(stream_seed("gaps", cell_id, split, index, salt_str) ^ 0x4C32)
+    by_item = {}
+    for r in w.requests:
+        by_item.setdefault(r.item_id, []).append(r.tick)
+    flips = []
+    for it in w.items:
+        if not it.latent.get("L2"):
+            continue
+        ticks = by_item.get(it.item_id, [])
+        for a, b in zip(ticks, ticks[1:]):
+            if b > a and l2.bernoulli(L2_FLIP):
+                flips.append((l2.randint(a + 1, b), it.item_id))
+    for t, iid in sorted(flips):
+        w.apply(t, "ctx", (iid, not w.ctx[iid].last()))
+    w.log.sort(key=lambda e: e[0])     # stable: keeps same-tick order of earlier events
     return w
 
 

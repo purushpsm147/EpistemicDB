@@ -28,10 +28,10 @@ def generation_partitions(w, item, t):
     return parts
 
 
-def make_requests(w, m, cell, rng, gap_rng, sz):
-    ps = m["principal_sampling"]
-    q_auth = cell.get("q_auth", ps["q_auth"])
-    det = cell.get("detectable_gaps", m["primary_defaults"]["detectable_gaps"])
+def draw_request_slots(w, rng, sz):
+    """Pass 1 (requests stream): arrival ticks and items (Zipf(1.0) popularity, Poisson-like
+    uniform arrivals over the horizon). Principals are assigned in pass 2, after the event
+    log exists, because principal sampling depends on the ACL state at the request tick."""
     ticks = sorted(rng.randint(1, sz["ticks"] - 30) for _ in range(sz["requests"]))
     order = list(range(len(w.items)))
     rng.shuffle(order)
@@ -42,6 +42,15 @@ def make_requests(w, m, cell, rng, gap_rng, sz):
         acc += wgt / total
         cum.append(acc)
     import bisect
+    return [(idx, t, w.items[order[min(bisect.bisect_left(cum, rng.random()), len(order) - 1)]].item_id)
+            for idx, t in enumerate(ticks)]
+
+
+def make_requests(w, m, cell, slots, rng, gap_rng, sz):
+    """Pass 2: principal sampling (addendum 1) and detectable-gap flags."""
+    ps = m["principal_sampling"]
+    q_auth = cell.get("q_auth", ps["q_auth"])
+    det = cell.get("detectable_gaps", m["primary_defaults"]["detectable_gaps"])
     readable_counts = {p: 0 for p in w.principals}
     for it in w.items:
         parts = generation_partitions(w, it, 0)
@@ -49,11 +58,11 @@ def make_requests(w, m, cell, rng, gap_rng, sz):
             if parts <= w.cohorts[pr]:
                 readable_counts[pr] += 1
     w.flags["per_principal_readable_item_share"] = {pr: c / len(w.items) for pr, c in readable_counts.items()}
-    for idx, t in enumerate(ticks):
-        item = w.items[order[min(bisect.bisect_left(cum, rng.random()), len(order) - 1)]]
+    items = {it.item_id: it for it in w.items}
+    for idx, t, iid in slots:
+        item = items[iid]
         parts = generation_partitions(w, item, t)
-        A = [pr for pr in w.principals if parts <= w.acl_grants(pr, t)] if hasattr(w, "acl_grants") else \
-            [pr for pr in w.principals if all(pr in w.acl_at(pt, t) for pt in parts)]
+        A = [pr for pr in w.principals if all(pr in w.acl_at(pt, t) for pt in parts)]
         comp = [pr for pr in w.principals if pr not in A]
         if not A:
             principal = rng.choice(w.principals)          # addendum 1: uniform, expected deny

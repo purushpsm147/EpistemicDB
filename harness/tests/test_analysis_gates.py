@@ -1,4 +1,5 @@
 """Analysis rules, tuning freeze, calibration measurement and execution gates."""
+import copy
 import json
 import os
 import unittest
@@ -81,15 +82,49 @@ class MoreRules(unittest.TestCase):
 
 
 class Tuning(unittest.TestCase):
+    def _m(self, resamples=300):
+        m = copy.deepcopy(MANIFEST)
+        m["analysis"]["bootstrap"]["resamples"] = resamples
+        m["utility"]["bootstrap_resamples"] = resamples
+        return m
+
+    @staticmethod
+    def _w(aggs):
+        return {i: a for i, a in enumerate(aggs)}
+
     def test_freeze_selects_cheapest_passing_baseline_and_s2_filter(self):
         good = [agg(cu=100.0)] * 20
         dev = {("B0f", 0): good, ("B0", 0): [agg(cu=120.0)] * 20, ("B1", 0): [agg(o2=1, cu=10.0)] * 20,
-               ("B4L", 0): [agg(cu=80.0)] * 20, ("C2", 0): [agg(cu=60.0)] * 20, ("C3", 0): [agg(cu=70.0)] * 20}
-        f = tuning.freeze("P01", dev, resamples=300)
+               ("B4L", 0): [agg(cu=80.0)] * 20, ("C2", 0): [agg(cu=60.0)] * 20, ("C3", 0): [agg(cu=70.0)] * 20,
+               ("B5", 0): [agg(o1=0, o3=0, o5=15, cu=1.0)] * 20}
+        f = tuning.freeze("P01", {k: self._w(v) for k, v in dev.items()}, self._m())
         self.assertEqual(f["comparator"], {"policy": "B4L", "config_index": 0})
         self.assertEqual(f["s2_candidate"], "C2")
         self.assertTrue(f["k2_evaluable"])
+        self.assertEqual(f["bootstrap_resamples"], 300)
+        self.assertIn("zero correct-authorized", f["config_status_common"]["B5#0"])
         self.assertEqual(len(f["sha256"]), 64)
+
+    def test_freeze_uses_manifest_resamples(self):
+        self.assertEqual(MANIFEST["analysis"]["bootstrap"]["resamples"], 10000)
+        import inspect
+        self.assertNotIn("resamples=", str(inspect.signature(tuning.freeze)))
+
+    def test_freeze_requires_exactly_20_paired_worlds(self):
+        m = self._m()
+        dev = {("B0f", 0): self._w([agg()] * 20), ("B4L", 0): self._w([agg()] * 19)}
+        with self.assertRaises(A.AnalysisBlocker):
+            tuning.freeze("P01", dev, m)
+        dev[("B4L", 0)] = {i + 1: agg() for i in range(20)}       # 20 worlds, but not the same ones
+        with self.assertRaises(A.AnalysisBlocker):
+            tuning.freeze("P01", dev, m)
+        with self.assertRaises(A.AnalysisBlocker):                 # list input (unpaired) refused
+            tuning.freeze("P01", {("B0f", 0): [agg()] * 20}, m)
+
+    def test_freeze_zero_ca_b0f_is_blocker(self):
+        dev = {("B0f", 0): self._w([agg(o1=0, o3=0, o5=15)] * 20)}
+        with self.assertRaises(A.AnalysisBlocker):
+            tuning.freeze("P01", dev, self._m())
 
 
 class CalibrationMeasure(unittest.TestCase):

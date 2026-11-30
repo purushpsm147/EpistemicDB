@@ -1,0 +1,37 @@
+"""Isolated oracle process: python -m e001a.oracle_proc {A|B} WORLD.pkl QUERIES.json OUT.json
+
+Runs in its own interpreter so oracle code and policy code never share a
+process (protocol §4.4; smoke check 7)."""
+import json
+import pickle
+import sys
+
+
+def _jsonable(v):
+    if isinstance(v, tuple):
+        return [_jsonable(x) for x in v]
+    if isinstance(v, list):
+        return [_jsonable(x) for x in v]
+    return v
+
+
+def main(argv):
+    which, wpath, qpath, opath = argv
+    with open(wpath, "rb") as fh:
+        w = pickle.load(fh)
+    with open(qpath) as fh:
+        queries = json.load(fh)
+    if which == "A":
+        from .oracle_a import evaluate
+    elif which == "B":
+        from .oracle_b import evaluate
+    else:
+        raise SystemExit("evaluator must be A or B")
+    res = evaluate(w, queries)
+    with open(opath, "w") as fh:
+        json.dump({k: [_jsonable(v[0]), bool(v[1]), bool(v[2])] for k, v in res.items()}, fh, sort_keys=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

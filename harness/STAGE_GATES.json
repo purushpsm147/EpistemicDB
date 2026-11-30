@@ -1,0 +1,8 @@
+{
+  "_comment": "All execution stages closed. Open only by a director-authorized commit (Order 003: errata head verification before A/B; G03 acceptance + G04 order before D/F).",
+  "A_pilot_smoke": {"open": false},
+  "B_calibration": {"open": false},
+  "C_dev_tuning": {"open": false},
+  "D_heldout": {"open": false},
+  "F_sweep": {"open": false}
+}

@@ -1,0 +1,24 @@
+name: e001a-harness
+on:
+  pull_request:
+    paths: ["harness/**", "docs/research/e001a_manifest.yaml", ".github/workflows/e001a-harness.yml"]
+  push:
+    branches: ["engineering/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r harness/requirements.txt
+      - name: Manifest cross-reference checks
+        run: cd harness && python -m e001a.cli validate
+      - name: Unit tests (micro-worlds and unit-salt worlds only; no Stage A/B/C execution)
+        run: cd harness/tests && python -m unittest discover -s . -p 'test_*.py' -v
+      - name: Execution gates are closed
+        run: cd harness && ! python -m e001a.cli calibrate --cell P01

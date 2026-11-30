@@ -260,7 +260,7 @@ C2 has no exception to the universal expiry rule.
 3. **Atomic fence at t_serve = t_c**, or at the end of step 1 when there are no API reads.
    - Re-read the same version vector **in one atomic read**, giving V₁.
    - **Compare V₁ with V₀ from this same request.** Never compare against versions stored in an earlier receipt, and never silently refresh a stored receipt's versions.
-   - Expiry: reuse requires t_serve < e; a fresh result requires t_serve ≤ e_fresh (§4.1).
+   - Expiry (the §4.1 template-specific expiry table and manifest `reuse_validity` are binding and override this summary): reuse requires t_serve < e. A fresh result requires t_serve < e_fresh, **except** a fresh T6 *true*, which may serve at equality (t_serve ≤ e_fresh). Positive certificates (T3 true, T9 cert_valid = true) are **strict** for stored and fresh results alike (Addendum 2; CE-11, CE-17).
 4. **Equal and unexpired → serve.** Otherwise retry once from step 1. If the second attempt fails too → **abstain**.
    - A successful recompute writes a **new** receipt from the new V₀. This is the only way receipt versions change.
 - **Cost:** 1 QCU per version re-read plus the ACL partition checks. Charged identically to every policy. A policy without the fence has no proof status.
@@ -789,7 +789,7 @@ Each case states the setup and the required behaviour. Each becomes a scripted s
 | 2d Witness presentation | Witnesses are omitted from the served payload; they are internal receipt metadata only | §4.1; CE-12 |
 | 3a Oracle auth caching | Value and domain are memoized per (item, tick). Authorization is evaluated per request attempt and principal, including denied and abstained attempts, and accounted for in §12.1a | §12.1; CE-15 |
 | 3b Stage C oracle | Development tuning oracle at policy-specific ticks: ≤ 6.5 × 10⁷, included in the projection and total | §12.1 |
-| 3c T6 equality | Reuse requires t < e. A fresh result is served when t ≤ e_fresh | §4.1, §4.3; CE-11 |
+| 3c T6 equality | Reuse requires t < e. A fresh T6 *true* is served when t ≤ e_fresh; every other fresh result, including positive certificates, requires t < e_fresh (Addendum 2) | §4.1, §4.3; CE-11, CE-17 |
 | 3d Targeted events | `g_targeted` events are oracle-labelled, never assumed material. Calibration counts only oracle-labelled material changes | §3.6; CE-12 |
 | CE-16 | T6, customer u has no unpaid invoices: stored *true* with e = ∞. No writes. Request at tick 1,900 | Treating a missing due tick as 0, or expiring the entry | e = ∞ → reuse is allowed when the RVC is unchanged (Addendum 2) |
 | CE-17 | T3 *true*, witness cert expiry at tick 200. A fresh derivation at tick 200 finds w eligible and the cert valid flag set | Serving a fresh *true* at t = expiry, as T6 equality would allow | Strict: t_serve < 200 fails → w does not qualify → the search continues to the next witness, or ends false and abstains under the primary regime |

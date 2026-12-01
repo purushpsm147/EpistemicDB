@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from util import make_world, run, sup, inv, MANIFEST, Item, R
+from util import make_world, run, sup, inv, MANIFEST, Item, R, tl
 from e001a import budget as B, calibrate, smoke, world as W, oracle_a, oracle_b
 from e001a.engine import Engine, Reader, Ledger
 from e001a.requests import generation_partitions
@@ -209,7 +209,9 @@ class Diagnostics(unittest.TestCase):
         w = make_world({1: sup(0, 0, 5.0)}, items=[it], requests=[(10, 0, G), (30, 0, G), (50, 0, G)],
                        events=[(20, "sup_ins", (2, sup(0, 0, 1.0))), (40, "sup_upd", (2, "price", 9.0))])
         f = calibrate.measure_full(w, MANIFEST)
-        self.assertEqual((f["material"], f["material_insert_delete"], f["material_phantom_or_time"]), (2, 1, 1))
+        self.assertEqual(f["material"], 2)
+        self.assertEqual((f["insdel_in"], f["insdel_out"]), (1, 1))        # insert; then a price update
+        self.assertEqual((f["phtime_in"], f["phtime_out"]), (1, 1))
 
     def test_share_target_not_achieved_stops(self):
         orig = (calibrate.generate, calibrate.measure_full)
@@ -217,8 +219,9 @@ class Diagnostics(unittest.TestCase):
         calibrate.measure_full = lambda r, m: {"intervals": 10000, "material": round(10000 * 0.5 * r["r_mat"]),
                                                "immaterial": round(10000 * r["r_f"]), "requests": 10000,
                                                "answerable": 9000, "reuse_opportunity": 3000,
-                                               "material_insert_delete": round(1000 * r["r_mat"]),
-                                               "material_phantom_or_time": 0}
+                                               "insdel_in": round(1000 * r["r_mat"]), "insdel_ambiguous": 0,
+                                               "insdel_out": 0, "phtime_in": 0, "phtime_ambiguous": 0,
+                                               "phtime_out": 0}
         self.addCleanup(lambda: (setattr(calibrate, "generate", orig[0]), setattr(calibrate, "measure_full", orig[1])))
         res = calibrate.calibrate_cell(MANIFEST, "P09", worlds=2)
         self.assertEqual(res["status"], "stop_share_target_not_achieved_report_to_director")
@@ -246,22 +249,20 @@ class BudgetGuard(unittest.TestCase):
     def test_child_killed_at_remaining_cpu(self):
         m = copy.deepcopy(MANIFEST)
         with tempfile.TemporaryDirectory() as d:
-            base = B.cpu_seconds()
-            m["budget"]["stages"]["A_pilot_smoke"]["cpu_hours_max"] = (base + 0.5) / 3600.0
+            m["budget"]["stages"]["A_pilot_smoke"]["cpu_hours_max"] = (B.cpu_seconds() + 0.6) / 3600.0
             with self.assertRaises(B.BudgetExceeded):
-                with B.StageRun(m, "A_pilot_smoke", d) as sr:
-                    sr.base = -base + 0.0          # remaining ≈ 0.5 s
+                with B.StageRun(m, "A_pilot_smoke", d, ledger_path=tl(m, d)):   # remaining ≈ 0.5 s
                     B.run_child([sys.executable, "-c", "while True: pass"])
             self.assertTrue(os.path.exists(os.path.join(d, "A_pilot_smoke.INCOMPLETE.json")))
-            self.assertTrue(B.Ledger(m, d).d["halted"].get("A_pilot_smoke"))
+            self.assertTrue(B.Ledger(m, tl(m, d)).d["halted"].get("A_pilot_smoke"))
 
     def test_any_exception_persists_and_labels_incomplete(self):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaises(RuntimeError):
-                with B.StageRun(MANIFEST, "A_pilot_smoke", d):
+                with B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=tl(MANIFEST, d)):
                     sum(i * i for i in range(100000))
                     raise RuntimeError("boom")
-            led = B.Ledger(MANIFEST, d)
+            led = B.Ledger(MANIFEST, tl(MANIFEST, d))
             self.assertGreater(led.used("A_pilot_smoke"), 0.0)
             with open(os.path.join(d, "A_pilot_smoke.INCOMPLETE.json")) as fh:
                 self.assertIn("boom", json.load(fh)["reason"])
@@ -270,20 +271,22 @@ class BudgetGuard(unittest.TestCase):
         import resource
         before = resource.getrlimit(resource.RLIMIT_CPU)
         with tempfile.TemporaryDirectory() as d:
-            with B.StageRun(MANIFEST, "A_pilot_smoke", d):
+            with B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=tl(MANIFEST, d)):
                 soft, _ = resource.getrlimit(resource.RLIMIT_CPU)
                 self.assertNotEqual(soft, resource.RLIM_INFINITY)
         self.assertEqual(resource.getrlimit(resource.RLIMIT_CPU), before)
 
-    def test_artifact_cap_counts_all_files(self):
+    def test_artifact_cap_is_cumulative_across_executions(self):
         m = copy.deepcopy(MANIFEST)
-        m["budget"]["artifacts"]["compressed_gb_max"] = 2e-6      # 2,000 bytes
-        with tempfile.TemporaryDirectory() as d:
-            sr = B.StageRun(m, "A_pilot_smoke", d)
-            with open(os.path.join(d, "metadata.json"), "w") as fh:
-                fh.write("x" * 1500)
+        m["budget"]["artifacts"]["compressed_gb_max"] = (B.RESERVE_ARTIFACT_BYTES + 1000) / 1e9
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as d2:
+            led = tl(m, d)
+            sr = B.StageRun(m, "A_pilot_smoke", d, ledger_path=led, run_id="r1")
+            sr.write(os.path.join(d, "a.bin"), b"y" * 600)
+            sr.close()
+            sr2 = B.StageRun(m, "A_pilot_smoke", d2, ledger_path=led, run_id="r2")   # fresh directory
             with self.assertRaises(B.ArtifactCapExceeded):
-                sr.write(os.path.join(d, "a.bin"), b"y" * 600)
+                sr2.write(os.path.join(d2, "b.bin"), b"y" * 600)
 
     def test_projection_counts_actual_queries(self):
         self.assertEqual(B.AUTH_CHECKS["C_dev_tuning"], 14 * 20 * 1000 * 29 * 4 * 2)

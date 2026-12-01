@@ -55,7 +55,8 @@ def cmd_smoke(a, m):
     gates.require("A_pilot_smoke", m["_sha256"])
     from .smoke import run_smoke
     try:
-        with B.StageRun(m, "A_pilot_smoke", a.out) as sr:
+        with B.StageRun(m, "A_pilot_smoke", a.out, ledger_path=a.ledger) as sr:
+            B.preflight("A_pilot_smoke", sr.remaining())
             res = run_smoke(m, sr)
             passed = all(v is True for v in res["checks"].values()) and res.get("complete", False)
             res["passed"] = passed
@@ -70,19 +71,20 @@ def cmd_smoke(a, m):
     return 0 if passed else 1
 
 
-def _require_pilot(m, stage, out):
-    led = B.Ledger(m, out)
+def _require_pilot(m, stage, ledger):
+    led = B.Ledger(m, ledger)
     if not (led.d.get("pilot") or {}).get("passed"):
-        raise SystemExit("Stage A smoke has not passed in this run directory; stop")
-    return B.require_projection(m, stage, out)
+        raise SystemExit("no passed Stage A pilot in the budget ledger; stop")
+    return B.require_projection(m, stage, ledger)
 
 
 def cmd_calibrate(a, m):
     gates.require("B_calibration", m["_sha256"])
-    _require_pilot(m, "B_calibration", a.out)
+    _require_pilot(m, "B_calibration", a.ledger)
     from .calibrate import calibrate_cell
     try:
-        with B.StageRun(m, "B_calibration", a.out) as sr:
+        with B.StageRun(m, "B_calibration", a.out, ledger_path=a.ledger) as sr:
+            B.preflight("B_calibration", sr.remaining())
             try:
                 res = calibrate_cell(m, a.cell, stage_run=sr)
             except R.OracleDisagreement as e:
@@ -101,10 +103,11 @@ def cmd_dev_run(a, m):
     gates.require("C_dev_tuning", m["_sha256"])
     if not M.calibrated(m):
         raise SystemExit("manifest calibrated_rates pending; run Stage B first")
-    _require_pilot(m, "C_dev_tuning", a.out)
+    _require_pilot(m, "C_dev_tuning", a.ledger)
     base = os.path.join(a.out, f"C_{a.cell}_dev_{a.index:04d}")
     try:
-        with B.StageRun(m, "C_dev_tuning", a.out) as sr:
+        with B.StageRun(m, "C_dev_tuning", a.out, ledger_path=a.ledger) as sr:
+            B.preflight("C_dev_tuning", sr.remaining())
             u = sr.led.d["pilot"]["units"]
             n_cfg = sum(1 for _ in M.policy_configs(m))
             est = 1000 * n_cfg * (u["policy_s"] + B.AUTH_PER_REQUEST * 2 * (B.ORACLE_ORIGIN_FACTOR * u["oracle_s"]
@@ -127,9 +130,19 @@ def cmd_dev_run(a, m):
     return 0
 
 
+def cmd_charge_external(a, m):
+    """Record an external CPU measurement (e.g. the watchdog's RUSAGE_CHILDREN) for a run;
+    the ledger charges the higher of the internal and external values."""
+    led = B.Ledger(m, a.ledger)
+    e = led.charge_external(a.run_id, a.cpu, a.ref)
+    print(json.dumps(e, indent=1))
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="e001a")
     p.add_argument("--manifest", default=M.DEFAULT_PATH)
+    p.add_argument("--ledger", default=B.LEDGER_PATH, help="persistent cumulative budget ledger")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("validate")
     v = sub.add_parser("verify-salt")
@@ -143,6 +156,10 @@ def main(argv=None):
     d.add_argument("--cell", required=True)
     d.add_argument("--index", type=int, required=True)
     d.add_argument("--out", default="runs")
+    ce = sub.add_parser("charge-external")
+    ce.add_argument("--run-id", required=True)
+    ce.add_argument("--cpu", type=float, required=True)
+    ce.add_argument("--ref", default="")
     a = p.parse_args(argv)
     m = M.load(a.manifest)
     if a.cmd != "validate":
@@ -150,7 +167,7 @@ def main(argv=None):
         if errs:
             raise SystemExit(f"manifest cross-reference errors (stop before execution): {errs}")
     return {"validate": cmd_validate, "verify-salt": cmd_verify_salt, "smoke": cmd_smoke,
-            "calibrate": cmd_calibrate, "dev-run": cmd_dev_run}[a.cmd](a, m)
+            "calibrate": cmd_calibrate, "dev-run": cmd_dev_run, "charge-external": cmd_charge_external}[a.cmd](a, m)
 
 
 if __name__ == "__main__":

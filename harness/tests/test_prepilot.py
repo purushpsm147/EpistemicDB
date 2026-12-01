@@ -8,7 +8,7 @@ import os
 import tempfile
 import unittest
 
-from util import make_world, run, sup, inv, MANIFEST, Item, R
+from util import make_world, run, sup, inv, MANIFEST, Item, R, tl
 from e001a import budget as B, calibrate, events as EV, smoke, world as W
 from e001a.engine import Engine, Ledger, Reader
 from e001a.world import Request
@@ -100,7 +100,7 @@ class SmokeCodePath(unittest.TestCase):
         """Not Stage A: unit-salt TINY worlds. Verifies every check is a real boolean and the
         pilot measurements (units, projection, compression) are produced."""
         with tempfile.TemporaryDirectory() as d:
-            sr = B.StageRun(MANIFEST, "A_pilot_smoke", d)
+            sr = B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=tl(MANIFEST, d))
             res = smoke.run_smoke(MANIFEST, sr, sizes=TINY, salt="unit-salt")
             sr.close()
         expected = {"1_oracles_agree", "2_negative_controls", "3_ledger_sums", "4_outcome_partition",
@@ -131,7 +131,7 @@ class Calibration(unittest.TestCase):
             q = w.overrides.get("q_auth", 0.8)
             return {"intervals": 10000, "material": round(10000 * mat(w.rates)), "immaterial": round(10000 * imm(w.rates)),
                     "requests": 10000, "answerable": round(10000 * ans(q)), "reuse_opportunity": 3000,
-                    "material_insert_delete": 0, "material_phantom_or_time": 0}
+                    "insdel_in": 0, "insdel_ambiguous": 0, "insdel_out": 0, "phtime_in": 0, "phtime_ambiguous": 0, "phtime_out": 0}
         calibrate.measure_full = mf
         self.addCleanup(lambda: (setattr(calibrate, "generate", orig[0]), setattr(calibrate, "measure_full", orig[1])))
 
@@ -168,7 +168,7 @@ class Calibration(unittest.TestCase):
         m = copy.deepcopy(MANIFEST)
         m["budget"]["stages"]["B_calibration"]["cpu_hours_max"] = 1e-12
         with tempfile.TemporaryDirectory() as d:
-            sr = B.StageRun(m, "B_calibration", d)
+            sr = B.StageRun(m, "B_calibration", d, ledger_path=tl(m, d))
             with self.assertRaises(B.BudgetExceeded):
                 calibrate.calibrate_cell(m, "P01", stage_run=sr, worlds=2)
             self.assertTrue(os.path.exists(os.path.join(d, "B_calibration.INCOMPLETE.json")))
@@ -180,7 +180,7 @@ class Budget(unittest.TestCase):
         m = copy.deepcopy(MANIFEST)
         m["budget"]["stages"]["A_pilot_smoke"]["cpu_hours_max"] = 1e-12
         with tempfile.TemporaryDirectory() as d:
-            sr = B.StageRun(m, "A_pilot_smoke", d)
+            sr = B.StageRun(m, "A_pilot_smoke", d, ledger_path=tl(m, d))
             sum(i * i for i in range(20000))
             with self.assertRaises(B.BudgetExceeded):
                 sr.check()
@@ -188,23 +188,23 @@ class Budget(unittest.TestCase):
                 mark = json.load(fh)
             self.assertFalse(mark["complete"])
             with self.assertRaises(B.BudgetExceeded):
-                B.StageRun(m, "A_pilot_smoke", d)                  # halted stage cannot silently continue
+                B.StageRun(m, "A_pilot_smoke", d, ledger_path=tl(m, d))                  # halted stage cannot silently continue
             # no borrowing: another stage's ledger is untouched
-            self.assertEqual(B.Ledger(m, d).used("B_calibration"), 0.0)
+            self.assertEqual(B.Ledger(m, tl(m, d)).used("B_calibration"), 0.0)
 
     def test_cumulative_cpu_persists_across_invocations(self):
         with tempfile.TemporaryDirectory() as d:
-            sr = B.StageRun(MANIFEST, "A_pilot_smoke", d)
+            sr = B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=tl(MANIFEST, d))
             sum(i * i for i in range(200000))
             u1 = sr.close()
-            sr2 = B.StageRun(MANIFEST, "A_pilot_smoke", d)
+            sr2 = B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=tl(MANIFEST, d))
             self.assertGreaterEqual(sr2.used(), u1)
 
     def test_artifact_cap(self):
         m = copy.deepcopy(MANIFEST)
-        m["budget"]["artifacts"]["compressed_gb_max"] = 1e-7       # 100 bytes
+        m["budget"]["artifacts"]["compressed_gb_max"] = (B.RESERVE_ARTIFACT_BYTES + 100) / 1e9   # 100 usable bytes
         with tempfile.TemporaryDirectory() as d:
-            sr = B.StageRun(m, "A_pilot_smoke", d)
+            sr = B.StageRun(m, "A_pilot_smoke", d, ledger_path=tl(m, d))
             sr.write(os.path.join(d, "a.bin"), b"x" * 60)
             with self.assertRaises(B.ArtifactCapExceeded):
                 sr.write(os.path.join(d, "b.bin"), b"x" * 60)
@@ -232,7 +232,7 @@ class Budget(unittest.TestCase):
     def test_b_c_refused_without_passed_pilot(self):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaises(B.ProjectionRefused):
-                B.require_projection(MANIFEST, "B_calibration", d)
+                B.require_projection(MANIFEST, "B_calibration", tl(MANIFEST, d))
 
     def test_oracle_tempdir_removed_and_stats_split(self):
         before = set(glob.glob(os.path.join(tempfile.gettempdir(), "e001a_oracle_*")))

@@ -32,6 +32,7 @@ class Ledger:
     def __init__(self):
         self.c = {k: 0.0 for k in self.KEYS}
         self.lat_ms = 0.0
+        self.prefix_calls = []
 
     def add(self, k, v):
         self.c[k] += v
@@ -418,7 +419,6 @@ class Engine:
         self.rt = m["read_ticks"]
         self.tok = m["tokens"]
         self.hist = {}       # item_id -> [(t_stored, Entry | None)] sorted by t_stored (None = dropped receipt)
-        self.prefix_last = {}
         self.cohort_of = {}
         for cname, c in m["acl"]["cohorts"].items():
             for p in c["principals"]:
@@ -431,26 +431,46 @@ class Engine:
 
     # -- inference with identical cache model for all policies
     def _infer(self, led, item, principal, t, evidence_rows):
+        """Token charges for one inference call. The uncached evidence/question tokens and
+        output are charged now. The cacheable prefix is settled CHRONOLOGICALLY after the run
+        (`_settle_prefix`): requests are processed in arrival order, but a long derivation can
+        complete after a later request's inference, so the cache state at a call is
+        determined by the calls that precede it in time, not in processing order."""
         key = (item.template, self.cohort_of[principal])
-        last = self.prefix_last.get(key)
         unc = min(evidence_rows, self.tok["evidence_row_cap"]) * self.tok["evidence_per_row"] + self.tok["question"]
-        if last is not None and t - last <= self.cost["cache_ttl_ticks"]:
-            led.add("tok_cached", self.tok["stable_prefix"])
-            led.lat_ms += self.tok["stable_prefix"] * self.lat["prefill_per_cached_token"]
-        else:
-            led.add("tok_write", self.tok["stable_prefix"])   # replaces uncached price (no double count)
-            led.lat_ms += self.tok["stable_prefix"] * self.lat["prefill_per_uncached_token"]
-        self.prefix_last[key] = t
         led.add("tok_uncached", unc)
         led.add("tok_out", self.tok["output"])
         led.lat_ms += unc * self.lat["prefill_per_uncached_token"] + self.tok["output"] * self.lat["decode_per_output_token"]
+        led.prefix_calls.append((t, key))
 
-    # Symmetric logical receipt-field counting (review 6116095070 item 2). Every reuse
-    # policy persists (a) the served value, (b) the fields its manifest receipt lists, and
-    # (c) serve-authorization state: the declared R(K) partitions and the version of the
-    # R(K) membership index used to refresh them (§5.3). Each persisted scalar is charged
-    # receipt_write_cu_per_field at write and storage per 100 ticks. NC1 persists only the
-    # value; NC2 persists B4L's receipt (it differs from B4L only by skipping the ACL check).
+    def _settle_prefix(self, out, ledgers):
+        """Identical cache model for all policies (§8.3): one entry per (template, cohort),
+        resident while the gap since the immediately preceding call is <= TTL; each call
+        refreshes residency. Calls are ordered by (tick, request index, call order within the
+        request); a call never sees a call that is later in that order, so no negative-age
+        hit is possible. A hit charges the cached prefix; a miss/expiry charges the write
+        premium, which replaces the uncached price."""
+        calls = []
+        for ri, led in enumerate(ledgers):
+            for ci, (t, key) in enumerate(led.prefix_calls):
+                calls.append((t, out[ri]["request_idx"], ci, key, ri))
+        calls.sort(key=lambda c: c[:3])
+        last = {}
+        for t, _, _, key, ri in calls:
+            led = ledgers[ri]
+            prev = last.get(key)
+            if prev is not None and 0 <= t - prev <= self.cost["cache_ttl_ticks"]:
+                led.add("tok_cached", self.tok["stable_prefix"])
+                led.lat_ms += self.tok["stable_prefix"] * self.lat["prefill_per_cached_token"]
+            else:
+                led.add("tok_write", self.tok["stable_prefix"])
+                led.lat_ms += self.tok["stable_prefix"] * self.lat["prefill_per_uncached_token"]
+            last[key] = t
+        for rec, led in zip(out, ledgers):
+            rec["cost"] = dict(led.c)
+            rec["cu_total"] = led.total(self.cost)
+            rec["latency_ms"] = led.lat_ms
+
     def _fields(self):
         if self.pid == "NC1":
             return ["value"]
@@ -666,16 +686,15 @@ class Engine:
 
     # -- main per-request execution
     def run(self):
-        out = []
+        out, ledgers = [], []
         acquired = set()
         for req in self.w.requests:
             item = self.items[req.item_id]
             led = Ledger()
             rec = self._serve(req, item, led, acquired)
-            rec["cost"] = dict(led.c)
-            rec["cu_total"] = led.total(self.cost)
-            rec["latency_ms"] = led.lat_ms       # §8.4: reported separately, never added to CU
             out.append(rec)
+            ledgers.append(led)
+        self._settle_prefix(out, ledgers)        # sets cost, cu_total, latency_ms (§8.4: never in CU)
         # storage for every persisted entry from its write until it is superseded (or the
         # horizon), and B2 invalidation messages for entries never requested again
         tail = Ledger()

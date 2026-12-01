@@ -88,20 +88,43 @@ def artifact_cap_bytes(m):
     return int(m["budget"]["artifacts"]["compressed_gb_max"] * 1e9)
 
 
-class Ledger:
-    """Persistent per-run-directory budget ledger."""
+LEDGER_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "BUDGET_LEDGER.json")
+RESERVE_CPU_S = 0.5 * 3600            # manifest reserve: one re-run of a failed dev stage, never auto-drawn
+RESERVE_ARTIFACT_BYTES = 50_000_000   # headroom kept free for ledger, markers and finalization metadata
 
-    def __init__(self, m, out_dir):
-        self.m, self.path = m, os.path.join(out_dir, "budget_ledger.json")
-        os.makedirs(out_dir, exist_ok=True)
-        if os.path.exists(self.path):
+
+class PreflightFailed(RuntimeError):
+    pass
+
+
+class Ledger:
+    """The single persistent budget ledger (Order 003-R item 3), committed in the repository
+    at harness/BUDGET_LEDGER.json. It is cumulative across invocations, run directories and
+    stages; a fresh run directory never resets it. It is never created implicitly: a missing
+    or unreadable ledger, or one for a different manifest, fails closed (`bootstrap` exists
+    for tests and for a director-authorized new ledger only).
+
+    entries: one per execution, {run_id, stage, cpu_internal, cpu_external, charged, bytes,
+    ref}; charged = max(internal, external). Stage usage is the sum of charged CPU, and the
+    artifact total is the sum of bytes over all executions."""
+
+    def __init__(self, m, path=None):
+        self.m, self.path = m, path or LEDGER_PATH
+        try:
             with open(self.path) as fh:
                 self.d = json.load(fh)
-            if self.d.get("manifest_sha256") != m["_sha256"]:
-                raise BudgetExceeded("budget ledger belongs to a different manifest; use a fresh run directory")
-        else:
-            self.d = {"manifest_sha256": m["_sha256"], "cpu_seconds": {}, "artifact_bytes": 0,
-                      "pilot": None, "halted": {}}
+        except (OSError, ValueError) as e:
+            raise BudgetExceeded(f"budget ledger {self.path} missing or unreadable ({e}); fail closed") from None
+        if self.d.get("manifest_sha256") != m["_sha256"]:
+            raise BudgetExceeded("budget ledger belongs to a different manifest; fail closed")
+
+    @staticmethod
+    def bootstrap(path, m, entries=()):
+        d = {"manifest_sha256": m["_sha256"], "entries": list(entries), "halted": {}, "pilot": None,
+             "reserve": {"cpu_s": RESERVE_CPU_S, "artifact_bytes": RESERVE_ARTIFACT_BYTES, "auto_borrow": False}}
+        with open(path, "w") as fh:
+            json.dump(d, fh, indent=1, sort_keys=True)
+        return path
 
     def save(self):
         tmp = self.path + ".tmp"
@@ -110,7 +133,75 @@ class Ledger:
         os.replace(tmp, self.path)
 
     def used(self, stage):
-        return self.d["cpu_seconds"].get(stage, 0.0)
+        return sum(e["charged"] for e in self.d["entries"] if e["stage"] == stage)
+
+    def total_used(self):
+        return sum(e["charged"] for e in self.d["entries"])
+
+    def artifact_bytes(self):
+        return sum(e.get("bytes", 0) for e in self.d["entries"])
+
+    def entry(self, run_id):
+        return next((e for e in self.d["entries"] if e["run_id"] == run_id), None)
+
+    def record(self, run_id, stage, cpu_internal=0.0, nbytes=0, ref=""):
+        e = self.entry(run_id)
+        if e is None:
+            e = {"run_id": run_id, "stage": stage, "cpu_internal": 0.0, "cpu_external": None, "charged": 0.0,
+                 "bytes": 0, "ref": ref}
+            self.d["entries"].append(e)
+        e["cpu_internal"] = max(e["cpu_internal"], cpu_internal)
+        e["bytes"] = max(e["bytes"], nbytes)
+        e["charged"] = max(e["cpu_internal"], e["cpu_external"] or 0.0)
+        return e
+
+    def charge_external(self, run_id, cpu_external, ref=""):
+        """External measurement (e.g. watchdog RUSAGE_CHILDREN): the HIGHER of the internal
+        and external values is charged, never the smaller."""
+        e = self.entry(run_id)
+        if e is None:
+            raise KeyError(f"no ledger entry for run {run_id}")
+        e["cpu_external"] = max(e["cpu_external"] or 0.0, cpu_external)
+        e["charged"] = max(e["cpu_internal"], e["cpu_external"])
+        if ref:
+            e["ref"] = (e.get("ref", "") + " " + ref).strip()
+        self.save()
+        return e
+
+
+def preflight(stage, run_cap_s, env=None):
+    """Hard preflight: refuse to execute unless the external resource controls are in place.
+    (1) the process is bound to exactly one logical CPU; (2) RLIMIT_FSIZE is finite and
+    <= 64 MiB; (3) RLIMIT_CPU can be lowered (the in-process guard works); (4) it runs under
+    e001a.watchdog (its process group, with a wall limit <= the stage's remaining CPU)."""
+    env = os.environ if env is None else env
+    errs = []
+    try:
+        aff = os.sched_getaffinity(0)
+        if len(aff) != 1:
+            errs.append(f"CPU affinity must be exactly one CPU, got {sorted(aff)}")
+    except (AttributeError, OSError) as e:
+        errs.append(f"CPU affinity unavailable: {e}")
+    fs = resource.getrlimit(resource.RLIMIT_FSIZE)[0]
+    if fs == resource.RLIM_INFINITY or fs > 64 * 1024 * 1024:
+        errs.append(f"RLIMIT_FSIZE must be <= 64 MiB, got {fs}")
+    try:
+        cur = resource.getrlimit(resource.RLIMIT_CPU)
+        resource.setrlimit(resource.RLIMIT_CPU, cur)
+    except (ValueError, OSError) as e:
+        errs.append(f"RLIMIT_CPU not settable: {e}")
+    wall = env.get("E001A_WATCHDOG_WALL_S")
+    wpid = env.get("E001A_WATCHDOG_PID")
+    if not wall or not wpid:
+        errs.append("not running under e001a.watchdog")
+    else:
+        if str(os.getppid()) != wpid or os.getsid(0) != os.getpid():
+            errs.append("process is not the watchdog's direct child in its own session/process group")
+        if float(wall) > run_cap_s:
+            errs.append(f"watchdog wall {wall}s exceeds the remaining stage budget {run_cap_s:.0f}s")
+    if errs:
+        raise PreflightFailed(f"{stage}: " + "; ".join(errs))
+    return True
 
 
 ACTIVE = None          # the StageRun currently executing (for subprocess CPU limits)
@@ -158,25 +249,45 @@ def run_child(cmd, **kw):
 
 
 class StageRun:
-    """Context for one invocation of a stage. Call `check()` between units of work and
-    `check_next(estimate_s)` before starting a unit; both raise BudgetExceeded rather than
-    letting the stage exceed its own cap. Artifacts go through `write()`."""
+    """One execution of a stage against the persistent ledger. Call `check()` between units
+    of work and `check_next(estimate_s)` before a unit; both halt rather than exceed:
+    the stage's own cap (no borrowing), and the total cap minus the reserve. CPU is charged
+    from PROCESS START (interpreter start-up included) plus all waited-for children, and is
+    checkpointed into the ledger at every check, so an abrupt kill loses at most one unit.
+    Artifact bytes are cumulative across all executions with metadata headroom reserved."""
 
-    def __init__(self, m, stage, out_dir):
+    def __init__(self, m, stage, out_dir, ledger_path=None, run_id=None):
+        import time
         self.m, self.stage, self.out_dir = m, stage, out_dir
-        self.led = Ledger(m, out_dir)
+        os.makedirs(out_dir, exist_ok=True)
+        self.led = Ledger(m, ledger_path)
         if self.led.d["halted"].get(stage):
             raise BudgetExceeded(f"stage {stage} was halted at its cap; director decision required")
         self.cap = stage_cap_seconds(m, stage)
-        self.t0 = cpu_seconds()
+        self.total_cap = m["budget"]["cpu_hours_total_max"] * 3600.0 - RESERVE_CPU_S
+        self.run_id = run_id or f"{stage}-{time.time_ns()}-{os.getpid()}"
+        if self.led.entry(self.run_id) is not None:
+            raise BudgetExceeded(f"run id {self.run_id} already charged; no resume without a decision")
         self.base = self.led.used(stage)
+        self.base_total = self.led.total_used()
+        self.base_bytes = self.led.artifact_bytes()
+        self.bytes = 0
         self.written = []
+        self.led.record(self.run_id, stage, cpu_seconds(), 0, ref=out_dir)
+        self.led.save()
+
+    def run_cpu(self):
+        return cpu_seconds()          # since process start, incl. start-up and children
 
     def used(self):
-        return self.base + (cpu_seconds() - self.t0)
+        return self.base + self.run_cpu()
 
     def remaining(self):
-        return max(0.0, self.cap - self.used())
+        return max(0.0, min(self.cap - self.used(), self.total_cap - self.base_total - self.run_cpu()))
+
+    def _checkpoint(self):
+        self.led.record(self.run_id, self.stage, self.run_cpu(), self.bytes)
+        self.led.save()
 
     # -- enforcement: units of work call check(); children get an OS CPU limit of the
     # remaining budget (run_child); this process gets a SIGXCPU guard at the remaining
@@ -208,56 +319,60 @@ class StageRun:
         resource.setrlimit(resource.RLIMIT_CPU, self._old_rl)
         signal.signal(signal.SIGXCPU, self._old_handler)
         ACTIVE = None
-        if et is not None:
-            if not self.led.d["halted"].get(self.stage):
-                why = f"{et.__name__}: {ev}"
-                self.led.d["cpu_seconds"][self.stage] = self.used()
-                if issubclass(et, BudgetExceeded):
-                    self.led.d["halted"][self.stage] = why
-                self.led.save()
-                self.mark_incomplete(why)
+        if et is not None and not self.led.d["halted"].get(self.stage):
+            why = f"{et.__name__}: {ev}"
+            if issubclass(et, BudgetExceeded):
+                self.led.d["halted"][self.stage] = why
+            self.mark_incomplete(why)
+            self._checkpoint()
+        elif et is None:
+            self._checkpoint()
         return False
 
     def _halt(self, why, exc=BudgetExceeded):
-        self.led.d["cpu_seconds"][self.stage] = self.used()
         self.led.d["halted"][self.stage] = why
-        self.led.save()
         self.mark_incomplete(why)
+        self._checkpoint()
         raise exc(f"stage {self.stage} halted: {why}")
 
     def check(self):
         if self.used() >= self.cap:
             self._halt(f"cpu cap {self.cap:.0f}s reached")
+        if self.base_total + self.run_cpu() >= self.total_cap:
+            self._halt("total cap minus reserve reached (no automatic borrowing)")
+        self._checkpoint()
         if ACTIVE is self:
             self._arm()
 
     def check_next(self, estimate_s):
-        if self.used() + estimate_s > self.cap:
-            self._halt(f"next unit (est. {estimate_s:.1f}s) would exceed cpu cap {self.cap:.0f}s")
+        if estimate_s > self.remaining():
+            self._halt(f"next unit (est. {estimate_s:.1f}s) would exceed the remaining budget")
 
     def write(self, path, data: bytes):
-        """Every file a stage writes (artifacts, summaries, timing metadata) goes through
-        here. The cap is checked against ALL bytes in the run directory (ledger and markers
-        included), not a running counter."""
-        cap = artifact_cap_bytes(self.m)
+        """Every file a stage writes goes through here. The cap is cumulative over ALL
+        executions in the ledger, with RESERVE_ARTIFACT_BYTES kept free for metadata."""
+        cap = artifact_cap_bytes(self.m) - RESERVE_ARTIFACT_BYTES
         prev = os.path.getsize(path) if os.path.exists(path) else 0
-        if dir_bytes(self.out_dir) - prev + len(data) > cap:
-            self._halt(f"artifact cap {cap} bytes would be exceeded", ArtifactCapExceeded)
+        if self.base_bytes + self.bytes - prev + len(data) > cap:
+            self._halt(f"artifact cap (minus {RESERVE_ARTIFACT_BYTES} bytes reserve) would be exceeded",
+                       ArtifactCapExceeded)
         with open(path, "wb") as fh:
             fh.write(data)
-        self.led.d["artifact_bytes"] = dir_bytes(self.out_dir)
+        self.bytes += len(data) - prev
         self.written.append(path)
+        self._checkpoint()
 
     def mark_incomplete(self, why):
-        with open(os.path.join(self.out_dir, f"{self.stage}.INCOMPLETE.json"), "w") as fh:
-            json.dump({"stage": self.stage, "complete": False, "reason": why, "artifacts": self.written},
-                      fh, indent=1, sort_keys=True)
+        p = os.path.join(self.out_dir, f"{self.stage}.INCOMPLETE.json")
+        data = json.dumps({"stage": self.stage, "run_id": self.run_id, "complete": False, "reason": why,
+                           "artifacts": self.written}, indent=1, sort_keys=True).encode()
+        with open(p, "wb") as fh:            # inside the reserved metadata headroom
+            fh.write(data)
+        self.bytes += len(data)
 
     def close(self):
-        used = self.used()
-        self.led.d["cpu_seconds"][self.stage] = used
-        self.led.save()
-        return used
+        self._checkpoint()
+        return self.used()
 
 
 # ---------------------------------------------------------------- pilot projection
@@ -311,9 +426,9 @@ def project(m, u):
     return out
 
 
-def require_projection(m, stage, out_dir):
+def require_projection(m, stage, ledger_path=None):
     """Refuse B, C or D+E unless the Stage A pilot projection exists and is within cap."""
-    led = Ledger(m, out_dir)
+    led = Ledger(m, ledger_path)
     pj = (led.d.get("pilot") or {}).get("projection")
     if not pj:
         raise ProjectionRefused("no Stage A pilot projection in this run directory; run Stage A first")

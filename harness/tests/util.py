@@ -68,3 +68,12 @@ def run(w, pid, cfg=None):
         r["config_index"] = 0
     orc = R.run_oracles(w, R.build_queries(recs))
     return R.classify(recs, orc)
+
+
+def tl(m, d):
+    """Temporary test ledger in directory d (bootstrapped once; the real ledger is never touched)."""
+    from e001a import budget as B
+    p = os.path.join(d, "ledger.json")
+    if not os.path.exists(p):
+        B.Ledger.bootstrap(p, m)
+    return p

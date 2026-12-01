@@ -1,10 +1,18 @@
 {
-  "_comment": "Order 003-A (director review 6124415023, PR #8, reviewed head 61d67c4): ONLY A_pilot_smoke is open, for exactly the manifest SHA-256 below, for one single Stage A execution; it is closed again after that run. All other stages closed.",
-  "A_pilot_smoke": {"open": true, "manifest_sha256": "3cb015cbf088f32402f9113debf55b168c7e9739a8890d51cf6a642f87d65549",
-                    "authorized_by": "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6124415023",
-                    "scope": "single execution; P01 + P12 dev index 0, 50 requests, 29 configs, scripted fixture, determinism replay"},
-  "B_calibration": {"open": false},
-  "C_dev_tuning": {"open": false},
-  "D_heldout": {"open": false},
-  "F_sweep": {"open": false}
+  "_comment": "All execution stages closed. A_pilot_smoke was opened once under Order 003-A (review 6124415023) for manifest 3cb015cb...d65549 and executed once at gate head c3ceb0d (2026-12-01T03:06Z; result: not passed, see harness/artifacts/stageA_2026-12-01). It is closed again; any further execution needs a new director decision.",
+  "A_pilot_smoke": {
+    "open": false
+  },
+  "B_calibration": {
+    "open": false
+  },
+  "C_dev_tuning": {
+    "open": false
+  },
+  "D_heldout": {
+    "open": false
+  },
+  "F_sweep": {
+    "open": false
+  }
 }

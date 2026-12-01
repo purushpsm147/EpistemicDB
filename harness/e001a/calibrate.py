@@ -29,9 +29,9 @@ def _O_canon(w, item, t, m):
     return _repr_O(d.O, "canon")
 
 
-def measure_full(w, m, pool=None):
+def measure_full(w, m, reference=False):
     """Per reuse interval (consecutive requests on an item): material / immaterial counts,
-    with c* agreed by evaluators A and B; plus floor counts per request.
+    with c* agreed by evaluators A and B (process-separated); plus floor counts per request.
 
     The served-reuse opportunity (§3.3) is a policy-independent PROXY: an oracle-answerable
     request on an already-acquired item where c* at this request equals c* at the item's
@@ -39,18 +39,29 @@ def measure_full(w, m, pool=None):
     policy-specific receipt timing (t_serve vs t_req, retries) and treats every previous
     request as having refreshed the receipt.
 
-    Material-interval causes (P07/P09 share targets over oracle-labelled material events)
-    come from e001a.attribution: ordered per-event replay plus change-point attribution with
-    evaluator B's c*; each share is reported as a [lower, upper] bound, with explicitly
-    ambiguous intervals in between (no causal claim from co-occurrence)."""
+    Material-interval cause attribution (e001a.attribution; review 6134398456 rule) is
+    computed only in the P07/P09 cells (share targets, no latent gaps). Its change-point c*
+    values come from BOTH independent evaluators in their own processes: one batched query
+    set per world (default) or one query set per interval (reference=True, unoptimized).
+    O derivations are cached per (item, tick) unless reference=True. Both paths give the
+    same counts by construction (tests). Flip-backs inside a segment are not observed."""
+    from . import attribution as AT
     qs = [{"qid": f"{r.idx}", "item_id": r.item_id, "t": r.tick, "principal": r.principal} for r in w.requests]
-    orc = R.run_oracles(w, qs, pool=pool)  # raises OracleDisagreement on any A/B mismatch
+    orc = R.run_oracles(w, qs)             # raises OracleDisagreement on any A/B mismatch
     items = {it.item_id: it for it in w.items}
-    from . import attribution as AT, oracle_b
-    aidx = AT.domain_index(AT.event_effects(w))
-    prev = {}
+    scoped = str(w.cell_id) in AT.SCOPE_CELLS
+    aidx = AT.domain_index(AT.event_effects(w)) if scoped else {}
+    prev, ocache, material = {}, {}, []
     n = mat = imm = answerable = opp = 0
-    cnt = {f"{c}_{v}": 0 for c in ("insdel", "phtime") for v in ("in", "ambiguous", "out")}
+
+    def O_at(it, t):
+        if reference:
+            return _O_canon(w, it, t, m)
+        key = (it.item_id, t)
+        if key not in ocache:
+            ocache[key] = _O_canon(w, it, t, m)
+        return ocache[key]
+
     for r in w.requests:
         val, auth, ans = orc[f"{r.idx}"]
         answerable += int(bool(ans))
@@ -58,28 +69,57 @@ def measure_full(w, m, pool=None):
             pidx, ptick = prev[r.item_id]
             pval = orc[f"{pidx}"][0]
             n += 1
+            it = items[r.item_id]
             if R._canon(pval) != R._canon(val):
                 mat += 1
-                it = items[r.item_id]
-                pts = AT.attribute_interval(it, ptick, r.tick, aidx, lambda t, it=it: oracle_b.value_at(w, it, t),
-                                            R._canon)
-                cnt["insdel_" + AT.classify(pts, AT.SUP_CLASS)] += 1
-                cnt["phtime_" + AT.classify(pts, AT.PHANTOM_TIME_CLASS)] += 1
+                material.append((it, ptick, r.tick))
             else:
-                it = items[r.item_id]
-                if _O_canon(w, it, ptick, m) != _O_canon(w, it, r.tick, m):
+                if O_at(it, ptick) != O_at(it, r.tick):
                     imm += 1
                 if ans:            # proxy counted only for oracle-answerable requests
                     opp += 1
         prev[r.item_id] = (r.idx, r.tick)
+    cnt = {f"{c}_{v}": 0 for c in ("insdel", "phtime") for v in ("in", "ambiguous", "out")}
+    nq = 0
+    if scoped and material:
+        def vq(it, t):
+            return {"qid": f"v|{it.item_id}|{t}", "item_id": it.item_id, "t": t, "principal": "p0"}
+        plans = [(it, a, b, sorted(AT.plan_ticks(it, a, b, aidx))) for it, a, b in material]
+        if reference:
+            vals = {}
+            for it, a, b, ticks in plans:
+                vals.update(R.run_oracles(w, [vq(it, t) for t in ticks]))
+                nq += len(ticks)
+        else:
+            batch = {}
+            for it, a, b, ticks in plans:
+                for t in ticks:
+                    q = vq(it, t)
+                    batch[q["qid"]] = q
+            vals = R.run_oracles(w, list(batch.values()))
+            nq = len(batch)
+        for it, a, b, _ in plans:
+            pts = AT.attribute_interval(it, a, b, aidx, lambda t, it=it: vals[f"v|{it.item_id}|{t}"][0], R._canon, w=w)
+            cnt["insdel_" + AT.classify(pts, AT.SUP_CLASS)] += 1
+            cnt["phtime_" + AT.classify(pts, AT.PHANTOM_TIME_CLASS)] += 1
     return {"intervals": n, "material": mat, "immaterial": imm, "requests": len(w.requests),
-            "answerable": answerable, "reuse_opportunity": opp, **cnt}
+            "answerable": answerable, "reuse_opportunity": opp, "attribution_queries": nq,
+            "attribution_scope": int(scoped), **cnt}
 
 
 def measure(w, m):
     f = measure_full(w, m)
     n = f["intervals"]
     return (f["material"] / n if n else 0.0), (f["immaterial"] / n if n else 0.0)
+
+
+def share_band(target, tol):
+    return [target * (1 - tol), target * (1 + tol)]
+
+
+def in_band(lo, hi, band, eps=1e-12):
+    """Inclusive band check; eps absorbs binary rounding of the band edges (e.g. 0.7*1.2)."""
+    return band[0] - eps <= lo and hi <= band[1] + eps
 
 
 def sig3(x):
@@ -95,6 +135,7 @@ def calibrate_cell(m, cell_id, stage_run=None, worlds=None, max_iter=None, tol=N
     ps = m["principal_sampling"]
     log = []
     last_cost = [0.0]
+    base_cache = {}          # rate-invariant world data (base tables, items, slots, schedules), exact reuse
 
     def run(rates, overrides=None):
         if stage_run is not None:
@@ -102,8 +143,9 @@ def calibrate_cell(m, cell_id, stage_run=None, worlds=None, max_iter=None, tol=N
             c0 = stage_run.used()
         tot = {}
         for i in range(worlds):
-            w = generate(m, cell_id, "dev", i, "dev-public", rates=rates, sizes=sizes, overrides=overrides)
-            for k, v in measure_full(w, m, pool=pool).items():   # `pool` bound in calibrate_cell
+            w = generate(m, cell_id, "dev", i, "dev-public", rates=rates, sizes=sizes, overrides=overrides,
+                         base_cache=base_cache)
+            for k, v in measure_full(w, m).items():
                 tot[k] = tot.get(k, 0) + v
             if stage_run is not None:
                 stage_run.check()
@@ -136,14 +178,10 @@ def calibrate_cell(m, cell_id, stage_run=None, worlds=None, max_iter=None, tol=N
             lo, hi = (mid, hi) if val < target else (lo, mid)
         return None
 
-    pool = R.OraclePool()                   # persistent isolated evaluator workers (A and B)
-    try:
-        return _calibrate(m, cell_id, tg, ps, run, within, bisect, log)
-    finally:
-        pool.close()
+    return _calibrate(m, cell_id, tg, ps, run, within, bisect, log, tol)
 
 
-def _calibrate(m, cell_id, tg, ps, run, within, bisect, log):
+def _calibrate(m, cell_id, tg, ps, run, within, bisect, log, tol):
     r_mat = bisect("r_mat", tg["p_material"], {"r_mat": 0.0, "r_f": 0.0, "r_nonf": 0.0}, "p_material")
     if r_mat is None:
         return {"status": "failed_r_mat_report_to_director", "log": log}
@@ -156,16 +194,20 @@ def _calibrate(m, cell_id, tg, ps, run, within, bisect, log):
     res = {"rates": final, "joint": {k: v for k, v in joint.items() if k != "totals"}, "log": log}
     if not joint_ok:
         return dict(res, status="failed_joint_rounded_rates_report_to_director")
-    # P07/P09 special shares are targets over oracle-labelled material events. PROPOSED
-    # treatment (for director acceptance before calibration): the observed share is the
-    # [lower, upper] bound from change-point attribution; the target counts as achieved only
-    # if BOTH bounds are within ±tol of it. Otherwise stop before freeze and report.
+    # P07/P09 special shares (director decision, review 6134398456): the observed share is
+    # the partial-identification interval [L, U] over material intervals; the target passes
+    # only if the ENTIRE interval lies inside the inclusive relative ±tol band (P07
+    # 0.40-0.60, P09 0.56-0.84). A zero material denominator is inconclusive -> stop.
     for tkey, okey in (("insert_delete_share_of_material", "share_insert_delete"),
                        ("phantom_or_time_share_of_material", "share_phantom_or_time")):
         if tkey in tg:
             lo, hi = joint[okey]
-            res.setdefault("share_targets", {})[tkey] = {"target": tg[tkey], "observed_bounds": [lo, hi]}
-            if not (within(lo, tg[tkey]) and within(hi, tg[tkey])):
+            band = share_band(tg[tkey], tol)
+            res.setdefault("share_targets", {})[tkey] = {"target": tg[tkey], "band": band,
+                                                         "observed_bounds": [lo, hi]}
+            if joint["totals"]["material"] == 0:
+                return dict(res, status="stop_share_inconclusive_zero_material")
+            if not in_band(lo, hi, band):
                 return dict(res, status="stop_share_target_not_achieved_report_to_director")
     # aggregate floors with the pre-unseal q_auth repair (§3.3, addendum 1)
     q = m["cells"][cell_id].get("q_auth", ps["q_auth"])
@@ -179,6 +221,12 @@ def _calibrate(m, cell_id, tg, ps, run, within, bisect, log):
                                 "reuse_opportunity_share": fl["reuse_opportunity_share"]})
         q = nq
         fl = run(final, overrides={"q_auth": q})
+    # targets and floors verified JOINTLY at the final q_auth: q_auth changes only principal
+    # sampling, so material/immaterial rates and share bounds must be unchanged (asserted).
+    if fl is not joint:
+        for k in ("p_material", "p_immaterial", "share_insert_delete", "share_phantom_or_time"):
+            if fl[k] != joint[k]:
+                return dict(res, status="stop_floor_repair_changed_targets", q_auth=q, changed=k)
     return dict(res, status="ok", q_auth=q,
                 floors={"answerable_share": fl["answerable_share"],
                         "reuse_opportunity_share": fl["reuse_opportunity_share"]})

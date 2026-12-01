@@ -125,7 +125,7 @@ class FakeWorld:
 class Calibration(unittest.TestCase):
     def _patch(self, mat, imm, ans):
         orig = (calibrate.generate, calibrate.measure_full)
-        calibrate.generate = lambda m, c, s, i, salt, rates=None, sizes=None, overrides=None: FakeWorld(rates, overrides)
+        calibrate.generate = lambda m, c, s, i, salt, rates=None, sizes=None, overrides=None, base_cache=None: FakeWorld(rates, overrides)
 
         def mf(w, m, pool=None):
             q = w.overrides.get("q_auth", 0.8)

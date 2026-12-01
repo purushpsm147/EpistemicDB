@@ -208,6 +208,7 @@ class Diagnostics(unittest.TestCase):
         it = Item(0, "T4_MIN_INDEXED", {"k": 0})
         w = make_world({1: sup(0, 0, 5.0)}, items=[it], requests=[(10, 0, G), (30, 0, G), (50, 0, G)],
                        events=[(20, "sup_ins", (2, sup(0, 0, 1.0))), (40, "sup_upd", (2, "price", 9.0))])
+        w.cell_id = "P09"                       # attribution is scoped to the P07/P09 cells
         f = calibrate.measure_full(w, MANIFEST)
         self.assertEqual(f["material"], 2)
         self.assertEqual((f["insdel_in"], f["insdel_out"]), (1, 1))        # insert; then a price update
@@ -215,7 +216,7 @@ class Diagnostics(unittest.TestCase):
 
     def test_share_target_not_achieved_stops(self):
         orig = (calibrate.generate, calibrate.measure_full)
-        calibrate.generate = lambda m, c, s, i, salt, rates=None, sizes=None, overrides=None: rates
+        calibrate.generate = lambda m, c, s, i, salt, rates=None, sizes=None, overrides=None, base_cache=None: rates
         calibrate.measure_full = lambda r, m, pool=None: {"intervals": 10000, "material": round(10000 * 0.5 * r["r_mat"]),
                                                "immaterial": round(10000 * r["r_f"]), "requests": 10000,
                                                "answerable": 9000, "reuse_opportunity": 3000,

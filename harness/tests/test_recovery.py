@@ -10,7 +10,7 @@ G = "p0"
 
 def points(w, item, a, b):
     idx = AT.domain_index(AT.event_effects(w))
-    return AT.attribute_interval(item, a, b, idx, lambda t: oracle_b.value_at(w, item, t), R._canon)
+    return AT.attribute_interval(item, a, b, idx, lambda t: oracle_b.value_at(w, item, t), R._canon, w=w)
 
 
 class Attribution(unittest.TestCase):
@@ -282,23 +282,3 @@ class ExactEquivalence(unittest.TestCase):
         import pickle
         w2 = pickle.loads(pickle.dumps(w))
         self.assertEqual(w2._memo, {})                     # no memoized answers reach oracle processes
-
-    def test_pool_and_oneshot_oracles_identical(self):
-        from e001a import world as W
-        from e001a.engine import Engine
-        w = W.generate(MANIFEST, "P12", "unit", 12, "unit-salt", rates={"r_mat": 0.1, "r_f": 0.4, "r_nonf": 0.2},
-                       sizes=dict(ticks=200, suppliers=120, categories=3, invoices=150, customers=10, nodes=60,
-                                  communities=10, edges=200, items=12, requests=60))
-        recs = []
-        for pid in ("B0f", "C1", "NC2"):
-            rs = Engine(MANIFEST, w, pid, {}).run()
-            for r in rs:
-                r["config_index"] = 0
-            recs += rs
-        qs = R.build_queries(recs)
-        one = R.run_oracles(w, qs)
-        with R.OraclePool() as pool:
-            a = R.run_oracles(w, qs, pool=pool)
-            b = R.run_oracles(w, qs, pool=pool)            # second job: no state carried across jobs
-        self.assertEqual(one, a)
-        self.assertEqual(a, b)

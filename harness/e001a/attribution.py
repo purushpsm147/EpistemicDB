@@ -96,6 +96,11 @@ def domain_index(effects):
     return idx
 
 
+TIME_DEPENDENT = {"T6_ABSENT_OVERDUE": "due_crossing", "T3_EXIST_CERTIFIED": "cert_expiry",
+                  "T9_MIN_CERTIFIED": "cert_expiry"}
+SCOPE_CELLS = ("P07", "P09")       # cells with material-share targets and no latent gaps
+
+
 def domain_keys(item):
     p = item.params
     keys = [("sup", p["k"])] if "k" in p else [("inv", p["u"])] if "u" in p else [("graph",)]
@@ -104,37 +109,90 @@ def domain_keys(item):
     return keys
 
 
-def attribute_interval(item, a, b, idx, value_at, canon):
-    """Change points in (a, b]: list of frozensets of kinds (or {"time"})."""
+def effect_ticks(item, a, b, idx):
     by_tick = {}
     for key in domain_keys(item):
         for t, k in idx.get(key, ()):
             if a < t <= b:
                 by_tick.setdefault(t, set()).add(k)
+    return by_tick
+
+
+def plan_ticks(item, a, b, idx):
+    """Every tick whose c* the attribution of (a, b] may need: a, b, and for each effect
+    tick et both et-1 and et. A superset of what attribute_interval reads, so batching these
+    queries gives exactly the same result as lazy evaluation."""
+    ticks = {a, b}
+    for et in effect_ticks(item, a, b, idx):
+        ticks.add(et)
+        if et - 1 > a:
+            ticks.add(et - 1)
+    return ticks
+
+
+def time_crossing_possible(w, item, t):
+    """Can time alone change c* at tick t (state otherwise fixed)? T6: an unpaid invoice of
+    the customer with due_tick == t-1 (it becomes overdue at t) in the state at t-1 or t.
+    T3/T9: a certification of a category-k supplier with expiry == t at t-1 or t. Other
+    templates are time-invariant. Used only to rule OUT time at a write tick."""
+    tid, p = item.template, item.params
+    if tid == "T6_ABSENT_OVERDUE":
+        for tt in (t - 1, t):
+            for _, r in w.inv_rows_of(p["u"], tt):
+                if not r["paid"] and r["due_tick"] == t - 1:
+                    return True
+        return False
+    if tid in ("T3_EXIST_CERTIFIED", "T9_MIN_CERTIFIED"):
+        for tt in (t - 1, t):
+            for sid, _ in w.sup_rows_in_cat(p["k"], tt):
+                for tc in (t - 1, t):
+                    if w.cert_at(sid, tc)[1] == t:
+                        return True
+        return False
+    return False
+
+
+def attribute_interval(item, a, b, idx, value_at, canon, w=None):
+    """Change points in (a, b]: list of frozensets of possible causes.
+    - change at an effect tick et: the effect kinds at et, plus "time" when the template is
+      time-dependent and a time crossing at et cannot be ruled out (w given);
+    - change between effect ticks: "time" for time-dependent templates (T6 due crossing,
+      T3/T9 certification expiry), otherwise "unresolved" (no identified cause).
+    value_at(t) returns c* at t (agreed by both evaluators in calibration)."""
+    by_tick = effect_ticks(item, a, b, idx)
+    timed = item.template in TIME_DEPENDENT
+    between = "time" if timed else "unresolved"
     points = []
     v_prev, t_prev = canon(value_at(a)), a
     for et in sorted(by_tick):
         if et - 1 > t_prev:
             v_before = canon(value_at(et - 1))
             if v_before != v_prev:
-                points.append(frozenset({"time"}))
+                points.append(frozenset({between}))
         else:
             v_before = v_prev
         v_after = canon(value_at(et))
         if v_after != v_before:
-            points.append(frozenset(by_tick[et]))
+            causes = set(by_tick[et])
+            if timed and (w is None or time_crossing_possible(w, item, et)):
+                causes.add("time")
+            points.append(frozenset(causes))
         v_prev, t_prev = v_after, et
     if b > t_prev and canon(value_at(b)) != v_prev:
-        points.append(frozenset({"time"}))
+        points.append(frozenset({between}))
     return points
 
 
 def classify(points, cls):
-    """('in' | 'out' | 'ambiguous') of an interval's change points with respect to class cls."""
+    """('in' | 'out' | 'ambiguous') with respect to target class cls (director rule, review
+    6134398456): lower bound ('in') only if every change point's possible causes all lie in
+    cls and none is unresolved; upper bound if any change point has a possible cause in cls
+    or an unresolved cause. 'out' otherwise. An interval with no detected net change point
+    cannot occur for a material interval (the evaluated chain from a to b must change)."""
     if not points:
-        return "out"           # material but no net change point seen (flip/flip-back within a segment)
-    if all(p <= cls for p in points):
+        return "ambiguous"
+    if all(p <= cls and "unresolved" not in p for p in points):
         return "in"
-    if any(p & cls for p in points):
+    if any((p & cls) or "unresolved" in p for p in points):
         return "ambiguous"
     return "out"

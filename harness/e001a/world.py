@@ -434,9 +434,54 @@ def _base(world, m, rng, sz):
     world.base["sizes"] = dict(sz)
 
 
-def generate(m, cell_id, split, index, salt_str, rates=None, sizes=None, overrides=None):
+def _invariant_key(cell_id, split, index, salt_str, sz, cell):
+    c = {k: v for k, v in cell.items() if k not in ("q_auth", "purpose")}
+    return (cell_id, split, index, salt_str, json.dumps(sz, sort_keys=True), json.dumps(c, sort_keys=True, default=str))
+
+
+def _snapshot(w, slots, races):
+    """Rate-invariant products of generation: base tables, items + latent injections,
+    request slots, race schedule. Deep copies; never shared mutably with any world."""
+    import copy
+    return {"base": copy.deepcopy(w.base), "node_comm": dict(w.node_comm),
+            "items": [(it.item_id, it.template, copy.deepcopy(it.params), copy.deepcopy(it.latent)) for it in w.items],
+            "slots": list(slots), "races": copy.deepcopy(races), "races_flag": copy.deepcopy(w.flags.get("races"))}
+
+
+def _restore(w, snap):
+    """Rebuild the post-invariant state exactly as _base + items + latent produced it."""
+    import copy
+    b = copy.deepcopy(snap["base"])
+    w.base = b
+    for sid, rec in b["sup"].items():
+        w.sup[sid] = Timeline(0, dict(rec))
+        w.cat_rows.setdefault(rec["category"], set()).add(sid)
+        w.cert[sid] = Timeline(0, b["cert"][sid])
+    for iid, rec in b["inv"].items():
+        w.inv[iid] = Timeline(0, dict(rec))
+        w.cust_rows.setdefault(rec["customer"], set()).add(iid)
+    w.node_comm = dict(snap["node_comm"])
+    for (s_, d) in sorted(b["edge"]):
+        w.edge[(s_, d)] = Timeline(0, True)
+        w.out_cand.setdefault(s_, set()).add(d)
+    for iid, tid, params, latent in snap["items"]:
+        it = Item(iid, tid, copy.deepcopy(params), copy.deepcopy(latent))
+        w.items.append(it)
+        if latent.get("L2"):
+            w.ctx[iid] = Timeline(0, True)
+    w.flags["races"] = copy.deepcopy(snap["races_flag"])
+    return list(snap["slots"]), copy.deepcopy(snap["races"])
+
+
+def generate(m, cell_id, split, index, salt_str, rates=None, sizes=None, overrides=None, base_cache=None):
     """Build a World. `rates` = {'r_mat','r_f','r_nonf'} per tick; required until
-    manifest calibrated_rates is filled (Stage B)."""
+    manifest calibrated_rates is filled (Stage B).
+
+    base_cache (Order 003-R2, exact reuse): a dict shared across calls that differ only in
+    rates/q_auth. The rate-invariant products (base tables, items, latent injections,
+    request slots, race schedule) are generated once with their own RNG streams and
+    restored from deep copies afterwards; event generation, principal sampling and L2 flips
+    are always recomputed. The resulting world is identical (tests: state digest)."""
     sz = dict(DEFAULT_SIZES, **(sizes or {}))
     cell = dict(m["cells"][cell_id], **(overrides or {}))
     if rates is None:
@@ -448,14 +493,26 @@ def generate(m, cell_id, split, index, salt_str, rates=None, sizes=None, overrid
     w.flags = {"sizes": sz, "rates": dict(rates), "cell": {k: v for k, v in cell.items() if k != "purpose"},
                "nondeterministic_order": m["world"]["nondeterministic_order"],
                "page_limit": m["sources"]["S_rel"]["page_limit_rows"]}
-    _base(w, m, Rng(stream_seed("base", cell_id, split, index, salt_str)), sz)
-
     grants = cohort_grants(m)
+    key = _invariant_key(cell_id, split, index, salt_str, sz, cell) if base_cache is not None else None
+    hit = key is not None and key in base_cache
+    if hit:
+        slots, races = _restore(w, base_cache[key])
+    else:
+        _base(w, m, Rng(stream_seed("base", cell_id, split, index, salt_str)), sz)
     w.cohorts = grants
     w.principals = sorted(grants)
     for part in all_partitions():
         w.acl[part] = Timeline(0, frozenset(p for p, g in grants.items() if part in g))
+    if not hit:
+        slots, races = _generate_invariant(w, m, cell_id, split, index, salt_str, sz, cell)
+        if key is not None:
+            base_cache[key] = _snapshot(w, slots, races)
+    return _generate_rest(w, m, cell_id, split, index, salt_str, sz, cell, rates, slots, races)
 
+
+def _generate_invariant(w, m, cell_id, split, index, salt_str, sz, cell):
+    """Items, latent injections, request slots and race schedule (rate-invariant)."""
     # items
     from .templates import TEMPLATE_IDS
     ir = Rng(stream_seed("items", cell_id, split, index, salt_str))
@@ -503,7 +560,15 @@ def generate(m, cell_id, split, index, salt_str, rates=None, sizes=None, overrid
     slots = draw_request_slots(w, Rng(req_seed), sz)
     ev_seed = stream_seed("events", cell_id, split, index, salt_str)
     races = race_schedule(w, m, cell, slots, Rng(ev_seed ^ 0x52414345), sz)
+    return slots, races
 
+
+def _generate_rest(w, m, cell_id, split, index, salt_str, sz, cell, rates, slots, races):
+    """Rate-dependent part: events, principal sampling, L2 flips."""
+    from .requests import make_requests
+    from .events import run_events
+    req_seed = stream_seed("requests", cell_id, split, index, salt_str)
+    ev_seed = stream_seed("events", cell_id, split, index, salt_str)
     # events (with races injected inside request validation windows)
     run_events(w, m, cell, rates, Rng(ev_seed), sz, races=races)
 
@@ -532,6 +597,31 @@ def generate(m, cell_id, split, index, salt_str, rates=None, sizes=None, overrid
     w._memo.clear()                    # memos are only valid for the finished history
     w._count_cache.clear()
     return w
+
+
+def world_state_digest(w) -> str:
+    """Digest of the COMPLETE generated state (all timelines, counters, ACLs, contexts,
+    base tables, items, requests, flags); used to prove exact equivalence of optimized
+    generation paths."""
+    import hashlib
+    h = hashlib.sha256()
+
+    def put(x):
+        h.update(json.dumps(x, sort_keys=True, default=lambda o: sorted(o) if isinstance(o, (set, frozenset)) else str(o)).encode())
+    for name in ("sup", "inv", "cert", "edge", "rvc", "acl", "ctx"):
+        d = getattr(w, name)
+        for k in sorted(d, key=repr):
+            put([name, repr(k), d[k].ticks, d[k].vals])
+    put(["gver", w.gver.ticks, w.gver.vals])
+    put(["base", {k: v for k, v in w.base.items() if k != "edge"}, sorted(w.base["edge"])])
+    put(["cat_rows", {k: sorted(v) for k, v in w.cat_rows.items()}])
+    put(["cust_rows", {k: sorted(v) for k, v in w.cust_rows.items()}])
+    put(["out_cand", {k: sorted(v) for k, v in w.out_cand.items()}])
+    put(["node_comm", w.node_comm, "writes", w.writes])
+    put(["items", [(it.item_id, it.template, it.params, it.latent) for it in w.items]])
+    put(["requests", [(r.idx, r.tick, r.item_id, r.principal, sorted(r.gaps.items())) for r in w.requests]])
+    put(["log", w.log, "flags", w.flags, "principals", w.principals])
+    return h.hexdigest()
 
 
 def world_fingerprint(w) -> str:

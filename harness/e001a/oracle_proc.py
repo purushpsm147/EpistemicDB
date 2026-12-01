@@ -41,28 +41,7 @@ def _job(evaluate, wpath, qpath, opath):
                    "stats": stats}, fh, sort_keys=True)
 
 
-def serve(which):
-    """Persistent isolated worker (Order 003-R, permitted batching): one interpreter per
-    evaluator, reading one job per stdin line ("WORLD.pkl QUERIES.json OUT.json") and
-    answering "ok" or "err ..." per line. Each job unpickles its own world; nothing is
-    cached across jobs, so answers are identical to the one-shot mode."""
-    evaluate = _evaluator(which)
-    for line in sys.stdin:
-        parts = line.split()
-        if not parts:
-            continue
-        try:
-            _job(evaluate, *parts)
-            sys.stdout.write("ok\n")
-        except Exception as e:                 # report and keep serving; the runner raises
-            sys.stdout.write("err %s\n" % repr(e).replace("\n", " "))
-        sys.stdout.flush()
-    return 0
-
-
 def main(argv):
-    if argv and argv[0] == "--serve":
-        return serve(argv[1])
     which, wpath, qpath, opath = argv
     _job(_evaluator(which), wpath, qpath, opath)
     return 0

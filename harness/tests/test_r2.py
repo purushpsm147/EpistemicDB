@@ -150,3 +150,113 @@ class CalibrationEquivalence(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Readiness(unittest.TestCase):
+    def _rec(self, **over):
+        from e001a import readiness as RD
+        rec = {"status": "approved", "authorized_by": "https://github.com/x/y/pull/8#pullrequestreview-1",
+               "stage": "B_calibration", "manifest_sha256": MANIFEST["_sha256"], "code_sha256": RD.code_sha256(),
+               "references": {"original_stage_a_run": "stageA_2026-12-01", "original_stage_a_result": "FAIL",
+                              "supplementary_check": "S1_detector_sensitivity_fixture"},
+               "conservative_projection_s": 1000.0}
+        rec.update(over)
+        return rec
+
+    def _write(self, d, rec):
+        import json
+        p = os.path.join(d, "READINESS.json")
+        with open(p, "w") as fh:
+            json.dump({"B_calibration": rec}, fh)
+        return p
+
+    def test_valid_record_accepted_and_every_mismatch_refused(self):
+        from e001a import readiness as RD
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(RD.require("B_calibration", MANIFEST, self._write(d, self._rec()))["status"], "approved")
+            bad = [dict(status="proposed"), dict(authorized_by="me"), dict(stage="C_dev_tuning"),
+                   dict(manifest_sha256="0" * 64), dict(code_sha256="1" * 64),
+                   dict(references={"original_stage_a_run": "stageA_2026-12-01", "original_stage_a_result": "PASS",
+                                    "supplementary_check": "S1_detector_sensitivity_fixture"}),
+                   dict(references={}), dict(conservative_projection_s=99999.0), dict(conservative_projection_s=None)]
+            for over in bad:
+                with self.assertRaises(RD.ReadinessRefused, msg=str(over)):
+                    RD.require("B_calibration", MANIFEST, self._write(d, self._rec(**over)))
+            with self.assertRaises(RD.ReadinessRefused):
+                RD.require("B_calibration", MANIFEST, os.path.join(d, "missing.json"))
+            with self.assertRaises(RD.ReadinessRefused):
+                RD.require("C_dev_tuning", MANIFEST, self._write(d, self._rec()))     # no record for C
+
+    def test_repository_has_no_active_readiness_and_pilot_flag_untouched(self):
+        from e001a import readiness as RD, budget as B
+        self.assertFalse(os.path.exists(RD.READINESS_PATH))
+        self.assertFalse(B.Ledger(MANIFEST).d["pilot"]["passed"])
+        with self.assertRaises(RD.ReadinessRefused):
+            RD.require("B_calibration", MANIFEST)
+
+
+class ResourceHardening(unittest.TestCase):
+    def test_bootstrap_refuses_overwrite(self):
+        from e001a import budget as B
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            with self.assertRaises(B.BudgetExceeded):
+                B.Ledger.bootstrap(p, MANIFEST)
+
+    def test_parallel_execution_on_one_ledger_refused(self):
+        from e001a import budget as B
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as d2:
+            p = tl(MANIFEST, d)
+            a = B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=p, run_id="p1")
+            with self.assertRaises(B.BudgetExceeded):
+                B.StageRun(MANIFEST, "A_pilot_smoke", d2, ledger_path=p, run_id="p2")
+            a.close()
+            B.StageRun(MANIFEST, "A_pilot_smoke", d2, ledger_path=p, run_id="p2").close()
+
+    def test_unreconciled_run_blocks_next_invocation(self):
+        from e001a import budget as B
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=p, run_id="u1").close()
+            with self.assertRaises(B.PreflightFailed):
+                B.require_reconciled(B.Ledger(MANIFEST, p))
+            B.Ledger(MANIFEST, p).charge_external("u1", 1.0)
+            B.require_reconciled(B.Ledger(MANIFEST, p))
+
+    def test_preflight_counts_grace_and_finalization(self):
+        from e001a import budget as B
+        env = {"E001A_WATCHDOG_WALL_S": "100", "E001A_WATCHDOG_PID": str(os.getppid()), "E001A_WATCHDOG_GRACE_S": "5",
+               "E001A_RUN_ID_FILE": "/dev/null"}
+        with self.assertRaises(B.PreflightFailed) as cm:
+            B.preflight("A_pilot_smoke", 120.0, env=env)        # 100 + 5 + 30 > 120
+        self.assertIn("finalization", str(cm.exception))
+
+    def test_cli_refuses_alternate_ledger_for_gated_stage(self):
+        import subprocess
+        import sys
+        harness = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            code = ("import sys; sys.path.insert(0, %r); from e001a import cli, gates; "
+                    "gates.require = lambda *a, **k: True; cli.main(['--ledger', %r, 'smoke', '--out', %r])" % (harness, p, d))
+            r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+            self.assertIn("no alternate ledger", r.stderr)
+
+    def test_watchdog_reconciles_external_charge(self):
+        import json
+        import subprocess
+        import sys
+        harness = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            code = ("import sys; sys.path.insert(0, %r); from e001a import manifest as M, budget as B; "
+                    "m = M.load(M.DEFAULT_PATH); sr = B.StageRun(m, 'A_pilot_smoke', %r, ledger_path=%r, run_id='w1'); "
+                    "sum(i*i for i in range(300000)); sr.close()" % (harness, d, p))
+            rep = os.path.join(d, "wd.json")
+            subprocess.run([sys.executable, "-m", "e001a.watchdog", "60", "5", rep, "--", sys.executable, "-c", code],
+                           cwd=harness, check=True, capture_output=True)
+            with open(rep) as fh:
+                self.assertEqual(json.load(fh)["external_charge"]["run_id"], "w1")
+            e = __import__("e001a.budget", fromlist=["x"]).Ledger(MANIFEST, p).entry("w1")
+            self.assertIsNotNone(e["cpu_external"])
+            self.assertEqual(e["charged"], max(e["cpu_internal"], e["cpu_external"]))

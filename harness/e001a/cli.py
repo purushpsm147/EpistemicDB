@@ -53,10 +53,11 @@ def _timing(sr, name, cpu):
 
 def cmd_smoke(a, m):
     gates.require("A_pilot_smoke", m["_sha256"])
+    _gated_ledger(a, m)
     from .smoke import run_smoke
     try:
         with B.StageRun(m, "A_pilot_smoke", a.out, ledger_path=a.ledger) as sr:
-            B.preflight("A_pilot_smoke", sr.remaining())
+            B.preflight("A_pilot_smoke", sr.remaining(), out_dir=a.out)
             res = run_smoke(m, sr)
             passed = all(v is True for v in res["checks"].values()) and res.get("complete", False)
             res["passed"] = passed
@@ -72,19 +73,32 @@ def cmd_smoke(a, m):
 
 
 def _require_pilot(m, stage, ledger):
-    led = B.Ledger(m, ledger)
-    if not (led.d.get("pilot") or {}).get("passed"):
-        raise SystemExit("no passed Stage A pilot in the budget ledger; stop")
-    return B.require_projection(m, stage, ledger)
+    """B/C need a director-approved, head- and manifest-bound readiness record (readiness.py);
+    the old `pilot.passed` flag (False for the original Stage A FAIL) is no longer consulted
+    and never overwritten."""
+    from . import readiness
+    try:
+        return readiness.require(stage, m)
+    except readiness.ReadinessRefused as e:
+        raise SystemExit(f"readiness refused: {e}")
+
+
+def _gated_ledger(a, m):
+    """Gated stages use only the repository ledger: no alternate ledger, and every earlier
+    execution must be externally reconciled before the next invocation."""
+    if os.path.abspath(a.ledger) != os.path.abspath(B.LEDGER_PATH):
+        raise SystemExit("gated stages must use the repository budget ledger (no alternate ledger)")
+    B.require_reconciled(B.Ledger(m, a.ledger))
 
 
 def cmd_calibrate(a, m):
     gates.require("B_calibration", m["_sha256"])
+    _gated_ledger(a, m)
     _require_pilot(m, "B_calibration", a.ledger)
     from .calibrate import calibrate_cell
     try:
         with B.StageRun(m, "B_calibration", a.out, ledger_path=a.ledger) as sr:
-            B.preflight("B_calibration", sr.remaining())
+            B.preflight("B_calibration", sr.remaining(), out_dir=a.out)
             try:
                 res = calibrate_cell(m, a.cell, stage_run=sr)
             except R.OracleDisagreement as e:
@@ -103,11 +117,12 @@ def cmd_dev_run(a, m):
     gates.require("C_dev_tuning", m["_sha256"])
     if not M.calibrated(m):
         raise SystemExit("manifest calibrated_rates pending; run Stage B first")
+    _gated_ledger(a, m)
     _require_pilot(m, "C_dev_tuning", a.ledger)
     base = os.path.join(a.out, f"C_{a.cell}_dev_{a.index:04d}")
     try:
         with B.StageRun(m, "C_dev_tuning", a.out, ledger_path=a.ledger) as sr:
-            B.preflight("C_dev_tuning", sr.remaining())
+            B.preflight("C_dev_tuning", sr.remaining(), out_dir=a.out)
             u = sr.led.d["pilot"]["units"]
             n_cfg = sum(1 for _ in M.policy_configs(m))
             est = 1000 * n_cfg * (u["policy_s"] + B.AUTH_PER_REQUEST * 2 * (B.ORACLE_ORIGIN_FACTOR * u["oracle_s"]

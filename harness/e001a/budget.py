@@ -88,9 +88,12 @@ def artifact_cap_bytes(m):
     return int(m["budget"]["artifacts"]["compressed_gb_max"] * 1e9)
 
 
-LEDGER_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "BUDGET_LEDGER.json")
+HARNESS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LEDGER_PATH = os.path.join(HARNESS_DIR, "BUDGET_LEDGER.json")
 RESERVE_CPU_S = 0.5 * 3600            # manifest reserve: one re-run of a failed dev stage, never auto-drawn
 RESERVE_ARTIFACT_BYTES = 50_000_000   # headroom kept free for ledger, markers and finalization metadata
+RESERVE_TEMP_BYTES = 1_000_000_000    # free disk required for temporary oracle files and checkpoints
+FINALIZATION_S = 30.0                 # CPU allowance for shutdown, final writes and ledger finalization
 
 
 class PreflightFailed(RuntimeError):
@@ -120,6 +123,8 @@ class Ledger:
 
     @staticmethod
     def bootstrap(path, m, entries=()):
+        if os.path.exists(path):
+            raise BudgetExceeded(f"refusing to overwrite existing ledger {path} (no reset or rebind)")
         d = {"manifest_sha256": m["_sha256"], "entries": list(entries), "halted": {}, "pilot": None,
              "reserve": {"cpu_s": RESERVE_CPU_S, "artifact_bytes": RESERVE_ARTIFACT_BYTES, "auto_borrow": False}}
         with open(path, "w") as fh:
@@ -169,7 +174,15 @@ class Ledger:
         return e
 
 
-def preflight(stage, run_cap_s, env=None):
+def require_reconciled(led):
+    """Every earlier execution must carry its external (watchdog) CPU charge before the next
+    invocation; otherwise the ledger might under-charge it. Fail closed."""
+    missing = [e["run_id"] for e in led.d["entries"] if e.get("cpu_external") is None]
+    if missing:
+        raise PreflightFailed(f"unreconciled external CPU charge for runs {missing}; run charge-external first")
+
+
+def preflight(stage, run_cap_s, env=None, out_dir=None):
     """Hard preflight: refuse to execute unless the external resource controls are in place.
     (1) the process is bound to exactly one logical CPU; (2) RLIMIT_FSIZE is finite and
     <= 64 MiB; (3) RLIMIT_CPU can be lowered (the in-process guard works); (4) it runs under
@@ -192,13 +205,25 @@ def preflight(stage, run_cap_s, env=None):
         errs.append(f"RLIMIT_CPU not settable: {e}")
     wall = env.get("E001A_WATCHDOG_WALL_S")
     wpid = env.get("E001A_WATCHDOG_PID")
-    if not wall or not wpid:
+    grace = env.get("E001A_WATCHDOG_GRACE_S")
+    if not wall or not wpid or grace is None or not env.get("E001A_RUN_ID_FILE"):
         errs.append("not running under e001a.watchdog")
     else:
         if str(os.getppid()) != wpid or os.getsid(0) != os.getpid():
             errs.append("process is not the watchdog's direct child in its own session/process group")
-        if float(wall) > run_cap_s:
-            errs.append(f"watchdog wall {wall}s exceeds the remaining stage budget {run_cap_s:.0f}s")
+        need = float(wall) + float(grace) + FINALIZATION_S
+        if need > run_cap_s:
+            errs.append(f"watchdog wall {wall}s + grace {grace}s + finalization {FINALIZATION_S:.0f}s "
+                        f"exceeds the remaining stage budget {run_cap_s:.0f}s")
+    import shutil
+    import tempfile
+    for where in {out_dir or HARNESS_DIR, tempfile.gettempdir()}:
+        try:
+            free = shutil.disk_usage(where).free
+        except OSError:
+            free = 0
+        if free < RESERVE_TEMP_BYTES + RESERVE_ARTIFACT_BYTES:
+            errs.append(f"insufficient free disk at {where} for temp/metadata reserve")
     if errs:
         raise PreflightFailed(f"{stage}: " + "; ".join(errs))
     return True
@@ -261,6 +286,13 @@ class StageRun:
         self.m, self.stage, self.out_dir = m, stage, out_dir
         os.makedirs(out_dir, exist_ok=True)
         self.led = Ledger(m, ledger_path)
+        import fcntl
+        self._lock = open(self.led.path + ".lock", "w")
+        try:
+            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)      # no parallel ledger use
+        except OSError:
+            self._lock.close()
+            raise BudgetExceeded("budget ledger is in use by another execution; refusing parallel run") from None
         if self.led.d["halted"].get(stage):
             raise BudgetExceeded(f"stage {stage} was halted at its cap; director decision required")
         self.cap = stage_cap_seconds(m, stage)
@@ -275,6 +307,10 @@ class StageRun:
         self.written = []
         self.led.record(self.run_id, stage, cpu_seconds(), 0, ref=out_dir)
         self.led.save()
+        rf = os.environ.get("E001A_RUN_ID_FILE")
+        if rf:                       # lets e001a.watchdog reconcile the external charge afterwards
+            with open(rf, "w") as fh:
+                json.dump({"run_id": self.run_id, "ledger": self.led.path, "manifest_sha256": m["_sha256"]}, fh)
 
     def run_cpu(self):
         return cpu_seconds()          # since process start, incl. start-up and children
@@ -327,6 +363,7 @@ class StageRun:
             self._checkpoint()
         elif et is None:
             self._checkpoint()
+        self.release()
         return False
 
     def _halt(self, why, exc=BudgetExceeded):
@@ -370,8 +407,13 @@ class StageRun:
             fh.write(data)
         self.bytes += len(data)
 
+    def release(self):
+        if getattr(self, "_lock", None) is not None and not self._lock.closed:
+            self._lock.close()
+
     def close(self):
         self._checkpoint()
+        self.release()
         return self.used()
 
 

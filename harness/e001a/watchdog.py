@@ -19,11 +19,31 @@ import sys
 import time
 
 
+def reconcile(runid_file, cpu):
+    """If the child registered a ledger run, charge the external whole-tree CPU to it (the
+    ledger keeps the higher of internal and external). Fail loudly, never silently."""
+    if not os.path.exists(runid_file):
+        return None
+    with open(runid_file) as fh:
+        info = json.load(fh)
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from e001a import manifest as M, budget as B
+    m = M.load(M.DEFAULT_PATH)
+    if m["_sha256"] != info["manifest_sha256"]:
+        raise SystemExit("manifest changed during the run; external charge not reconciled")
+    e = B.Ledger(m, info["ledger"]).charge_external(info["run_id"], cpu, "external watchdog RUSAGE_CHILDREN")
+    return {"run_id": info["run_id"], "charged": e["charged"]}
+
+
 def main(argv):
     wall, grace, report = float(argv[0]), float(argv[1]), argv[2]
     cmd = argv[argv.index("--") + 1:]
     t0 = time.monotonic()
-    env = dict(os.environ, E001A_WATCHDOG_WALL_S=str(wall), E001A_WATCHDOG_PID=str(os.getpid()))
+    runid_file = report + ".runid"
+    if os.path.exists(runid_file):
+        os.remove(runid_file)
+    env = dict(os.environ, E001A_WATCHDOG_WALL_S=str(wall), E001A_WATCHDOG_PID=str(os.getpid()),
+               E001A_WATCHDOG_GRACE_S=str(grace), E001A_RUN_ID_FILE=runid_file)
     p = subprocess.Popen(cmd, start_new_session=True, env=env)
     pgid = os.getpgid(p.pid)
     action = None
@@ -49,6 +69,7 @@ def main(argv):
            "children_cpu_user_s": ru.ru_utime, "children_cpu_sys_s": ru.ru_stime,
            "children_cpu_total_s": ru.ru_utime + ru.ru_stime, "affinity": sorted(os.sched_getaffinity(0)),
            "rlimit_fsize": resource.getrlimit(resource.RLIMIT_FSIZE)}
+    out["external_charge"] = reconcile(runid_file, out["children_cpu_total_s"])
     with open(report, "w") as fh:
         json.dump(out, fh, indent=1)
     print(json.dumps(out))

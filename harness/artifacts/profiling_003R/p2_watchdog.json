@@ -1,0 +1,26 @@
+{
+ "cmd": [
+  "python3",
+  "-s",
+  "/home/user/EpistemicDB/harness/artifacts/profiling_003R/p2_driver.py",
+  "/tmp/claude-0/-home-user-EpistemicDB/6cab1e41-0335-595c-919b-abb027dc446d/scratchpad/wt_base/harness",
+  "/tmp/claude-0/-home-user-EpistemicDB/6cab1e41-0335-595c-919b-abb027dc446d/scratchpad/wt_opt/harness",
+  "/home/user/EpistemicDB/harness/artifacts/profiling_003R"
+ ],
+ "wall_limit_s": 195.0,
+ "grace_s": 5.0,
+ "wall_seconds": 57.794559394999965,
+ "returncode": 0,
+ "watchdog_action": null,
+ "group_members_killed_after_exit": false,
+ "children_cpu_user_s": 56.069981,
+ "children_cpu_sys_s": 1.115678,
+ "children_cpu_total_s": 57.185659,
+ "affinity": [
+  1
+ ],
+ "rlimit_fsize": [
+  67108864,
+  67108864
+ ]
+}

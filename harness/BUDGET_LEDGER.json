@@ -8,6 +8,24 @@
    "ref": "Order 003-A single run at gate head c3ceb0d; artifacts harness/artifacts/stageA_2026-12-01 external watchdog RUSAGE_CHILDREN (review 6127186223: charge the higher value)",
    "run_id": "stageA_2026-12-01",
    "stage": "A_pilot_smoke"
+  },
+  {
+   "bytes": 20210,
+   "charged": 21.767765,
+   "cpu_external": 21.767765,
+   "cpu_internal": 0.0,
+   "ref": "Order 003-R profiling P1 (hotspots), charged to remaining A budget external watchdog",
+   "run_id": "profiling-003R-P1",
+   "stage": "A_pilot_smoke"
+  },
+  {
+   "bytes": 16740,
+   "charged": 57.185659,
+   "cpu_external": 57.185659,
+   "cpu_internal": 0.0,
+   "ref": "Order 003-R profiling P2 (baseline vs optimized), charged to remaining A budget external watchdog",
+   "run_id": "profiling-003R-P2",
+   "stage": "A_pilot_smoke"
   }
  ],
  "halted": {},

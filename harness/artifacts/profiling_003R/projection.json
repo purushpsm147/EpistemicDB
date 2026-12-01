@@ -1,0 +1,59 @@
+{
+ "auth_per_query_s": 2.135966205370063e-06,
+ "baseline_tree_same_formula_s": {
+  "B": 12136.032830514829,
+  "C": 3119.291661774353,
+  "DE": 4803.9666325464095
+ },
+ "caps_s": {
+  "B": 10800,
+  "C": 14400,
+  "DE": 21600
+ },
+ "conservative_s": {
+  "B": 14456.461816329982,
+  "C": 2791.5709694067523,
+  "DE": 4375.603934700133
+ },
+ "decision": {
+  "B": "OVER_CAP_STOP",
+  "C": "within_cap",
+  "DE": "within_cap"
+ },
+ "decision_worst_case": {
+  "B": "OVER_CAP_STOP",
+  "C": "within_cap",
+  "DE": "within_cap"
+ },
+ "inputs": {
+  "freeze_cpu_per_cell_s": 10.798880999999996,
+  "gen_cpu_s": 0.27700800000000037,
+  "gzip_cpu_per_world_s": 0.9556140000000006,
+  "oracle_fixed_s": 0.160563,
+  "oracle_marginal_per_query_s": 1.8552711174194422e-05,
+  "oracle_value_per_eval_s": 0.0001658527848068432,
+  "policy_cpu_per_eval_s": 8.832255172413792e-05,
+  "uncertainty_factor": 1.5,
+  "worst_cell": "P12"
+ },
+ "nominal_s": {
+  "B": 9637.641210886655,
+  "C": 1861.047312937835,
+  "DE": 2917.069289800089
+ },
+ "original_pilot_projection_s": {
+  "B": 24909.36,
+  "C": 81119.18,
+  "DE": 125874.59
+ },
+ "worst_case_distinct_values_conservative_s": {
+  "B": 16464.882191752957,
+  "C": 10072.094830315029,
+  "DE": 15672.968546454358
+ },
+ "worst_case_distinct_values_nominal_s": {
+  "B": 10976.588127835304,
+  "C": 6714.729886876687,
+  "DE": 10448.645697636239
+ }
+}

@@ -37,8 +37,43 @@ python -m e001a.cli calibrate --cell C --out runs    # Stage B; also needs a pas
 python -m e001a.cli dev-run --cell C --index I --out runs   # Stage C
 ```
 
+## Order 003-R recovery engineering (director review 6127186223)
+- **Stage A remains FAILED** (original check 2: no natural NC1 event in P01). The original artifacts (`artifacts/stageA_2026-12-01/`) are unchanged.
+  - The supplementary, separately labelled detector-sensitivity fixture S1 (`fixtures.py`, `smoke.detector_sensitivity`) has three parts:
+    - NC1 serves stale data on a genuine value-changing write, with authorization unchanged: outcome 2 from both evaluators, while B0f returns the new value;
+    - its no-change counterpart;
+    - NC2 revocation, giving U, against a fenced B4L that denies.
+  - S1 asserts independently known truth and authorization. It shows detector sensitivity only.
+- **Cause attribution** (`attribution.py`) replaces snapshot differencing:
+  - ordered per-event pre/post keys: ins, del, upd, move_in, move_out, cert, ctx, edge_ins/edge_del;
+  - change-point attribution with evaluator B's c*, so co-occurrence is not treated as causation;
+  - explicit ambiguous intervals.
+  - P07/P09 shares are reported as [lower, upper] bounds. **Proposed** rule for director acceptance: a share target counts as met only if both bounds are within ±20%.
+- **Prefix cache:** settled chronologically after the run, ordered by (tick, request index, call order). There are no negative-age hits, and the model is identical for all policies.
+- **Persistent budget ledger** (`BUDGET_LEDGER.json`, committed):
+  - cumulative across invocations, run directories and stages, so a fresh directory never resets it;
+  - fails closed if missing, corrupt or bound to another manifest;
+  - charges max(internal, external) CPU;
+  - checkpointed at every unit;
+  - enforces the total cap minus the 0.5 h reserve, with no borrowing, and keeps a 50 MB metadata reserve on artifacts.
+
+  Stage A is charged 4.282085 s (external) plus 78.953424 s of Order 003-R profiling.
+- **Hard preflight** (`budget.preflight`) before any gated stage requires:
+  - exactly one CPU;
+  - RLIMIT_FSIZE ≤ 64 MiB;
+  - a settable RLIMIT_CPU;
+  - running under `python -m e001a.watchdog` with a wall limit no larger than the remaining budget.
+- **Performance, exact-equivalence only:**
+  - per-tick world memos (never pickled to the oracle processes);
+  - incremental indexes in evaluator A;
+  - step-function partition counts;
+  - a bit-identical fast bootstrap;
+  - an optional persistent oracle pool.
+
+  Profiling results, equivalence checks and the updated projection are in `artifacts/profiling_003R/`. **Stage B is still projected over its cap** (STOP; options are listed there). C and D+E are projected within their caps.
+
 ## Budget and artifacts (§12)
-- Each stage runs under `with budget.StageRun(...)`. Children (oracle processes, the CE suite) get an OS CPU limit (`RLIMIT_CPU`) equal to the stage's remaining budget, and this process gets a SIGXCPU guard that is re-armed at every check. Checks run between policy configurations, worlds and calibration runs. Any exception persists the consumption and labels the stage incomplete. The artifact cap counts every byte in the run directory, metadata included. Cumulative CPU (own plus waited-for children, i.e. the oracle processes) is kept per stage in `<out>/budget_ledger.json`, so the cap holds across invocations. A stage that reaches its cap is **halted**: its artifacts stay, `<stage>.INCOMPLETE.json` labels them, and the stage refuses to resume without a director decision. No stage borrows another stage's cap, and the 0.5 h reserve is never drawn automatically.
+- (Superseded in part by Order 003-R: the ledger is now the single persistent `BUDGET_LEDGER.json`, not a per-run-directory file.) Each stage runs under `with budget.StageRun(...)`. Children (oracle processes, the CE suite) get an OS CPU limit (`RLIMIT_CPU`) equal to the stage's remaining budget, and this process gets a SIGXCPU guard that is re-armed at every check. Checks run between policy configurations, worlds and calibration runs. Any exception persists the consumption and labels the stage incomplete. The artifact cap counts every byte in the run directory, metadata included. Cumulative CPU (own plus waited-for children, i.e. the oracle processes) is kept per stage in `<out>/budget_ledger.json`, so the cap holds across invocations. A stage that reaches its cap is **halted**: its artifacts stay, `<stage>.INCOMPLETE.json` labels them, and the stage refuses to resume without a director decision. No stage borrows another stage's cap, and the 0.5 h reserve is never drawn automatically.
 - Stage A measures per-evaluation policy, memoized-oracle and authorization-check CPU separately, and projects B, C, D+E and F pessimistically:
   - authorization at the actual **4 queries per request** (§12.1a assumed 2);
   - oracle value evaluations ×2 for origin-tick observed partitions;

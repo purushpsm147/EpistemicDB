@@ -1,0 +1,25 @@
+{
+ "cmd": [
+  "python3",
+  "-s",
+  "/home/user/EpistemicDB/harness/artifacts/profiling_003R/p1_hotspots.py",
+  "/tmp/claude-0/-home-user-EpistemicDB/6cab1e41-0335-595c-919b-abb027dc446d/scratchpad/wt_base/harness",
+  "/home/user/EpistemicDB/harness/artifacts/profiling_003R/p1_hotspots.json"
+ ],
+ "wall_limit_s": 80.0,
+ "grace_s": 5.0,
+ "wall_seconds": 22.038778786999956,
+ "returncode": 0,
+ "watchdog_action": null,
+ "group_members_killed_after_exit": false,
+ "children_cpu_user_s": 21.628214,
+ "children_cpu_sys_s": 0.13955099999999998,
+ "children_cpu_total_s": 21.767765,
+ "affinity": [
+  1
+ ],
+ "rlimit_fsize": [
+  67108864,
+  67108864
+ ]
+}

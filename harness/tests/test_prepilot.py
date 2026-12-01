@@ -127,7 +127,7 @@ class Calibration(unittest.TestCase):
         orig = (calibrate.generate, calibrate.measure_full)
         calibrate.generate = lambda m, c, s, i, salt, rates=None, sizes=None, overrides=None: FakeWorld(rates, overrides)
 
-        def mf(w, m):
+        def mf(w, m, pool=None):
             q = w.overrides.get("q_auth", 0.8)
             return {"intervals": 10000, "material": round(10000 * mat(w.rates)), "immaterial": round(10000 * imm(w.rates)),
                     "requests": 10000, "answerable": round(10000 * ans(q)), "reuse_opportunity": 3000,
@@ -157,7 +157,7 @@ class Calibration(unittest.TestCase):
 
     def test_measure_uses_both_evaluators(self):
         orig = R.run_oracles
-        R.run_oracles = lambda w, q, stats=None: (_ for _ in ()).throw(R.OracleDisagreement("A != B"))
+        R.run_oracles = lambda w, q, stats=None, pool=None: (_ for _ in ()).throw(R.OracleDisagreement("A != B"))
         self.addCleanup(setattr, R, "run_oracles", orig)
         w = make_world({1: sup(0, 0, 10.0)}, items=[Item(0, "T2_EXIST_ANY", {"k": 0})], requests=[(10, 0, G), (20, 0, G)])
         with self.assertRaises(R.OracleDisagreement):

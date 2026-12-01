@@ -65,10 +65,57 @@ def build_queries(records):
     return qs
 
 
-def run_oracles(world, queries, stats=None):
-    """Spawn A and B as isolated processes; return the agreed answer map. The temporary
-    directory is always removed. `stats`, if given, receives each evaluator's counts and
-    CPU split (value/domain vs authorization)."""
+class OraclePool:
+    """Two persistent, process-separated evaluator workers (A and B), each its own
+    interpreter importing only its evaluator module. Children inherit the active stage's
+    remaining CPU as an OS limit at start; a worker that dies or reports an error raises."""
+
+    def __init__(self):
+        self.env = dict(os.environ, PYTHONPATH=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        self.procs = {}
+        for which in ("A", "B"):
+            kw = {}
+            if B.ACTIVE is not None:
+                B.ACTIVE.check()
+                kw["preexec_fn"] = B.child_preexec(B.ACTIVE.remaining())
+            self.procs[which] = subprocess.Popen(
+                [sys.executable, "-s", "-m", "e001a.oracle_proc", "--serve", which],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=self.env, cwd=self.env["PYTHONPATH"], **kw)
+
+    def job(self, which, wpath, qpath, opath):
+        p = self.procs[which]
+        p.stdin.write(f"{wpath} {qpath} {opath}\n")
+        p.stdin.flush()
+        line = p.stdout.readline()
+        if line.strip() != "ok":
+            rc = p.poll()
+            if B.ACTIVE is not None and rc is not None and rc < 0:
+                B.ACTIVE._halt(f"oracle worker {which} killed (signal {-rc})")
+            raise RuntimeError(f"oracle worker {which} failed: {line.strip() or rc}")
+        if B.ACTIVE is not None:
+            B.ACTIVE.check()
+
+    def close(self):
+        for p in self.procs.values():
+            try:
+                p.stdin.close()
+                p.wait(timeout=30)
+            except Exception:
+                p.kill()
+                p.wait()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.close()
+        return False
+
+
+def run_oracles(world, queries, stats=None, pool=None):
+    """Run evaluators A and B in separate processes (one-shot processes, or the persistent
+    workers of `pool`); return the agreed answer map. The temporary directory is always
+    removed. `stats`, if given, receives each evaluator's counts and CPU split."""
     outs = {}
     env = dict(os.environ, PYTHONPATH=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     with tempfile.TemporaryDirectory(prefix="e001a_oracle_") as wd:
@@ -79,8 +126,11 @@ def run_oracles(world, queries, stats=None):
             json.dump(queries, fh)
         for which in ("A", "B"):
             op = os.path.join(wd, f"oracle_{which}.json")
-            B.run_child([sys.executable, "-s", "-m", "e001a.oracle_proc", which, wpath, qpath, op],
-                        check=True, env=env, cwd=env["PYTHONPATH"])
+            if pool is not None:
+                pool.job(which, wpath, qpath, op)
+            else:
+                B.run_child([sys.executable, "-s", "-m", "e001a.oracle_proc", which, wpath, qpath, op],
+                            check=True, env=env, cwd=env["PYTHONPATH"])
             with open(op) as fh:
                 outs[which] = json.load(fh)
     if stats is not None:

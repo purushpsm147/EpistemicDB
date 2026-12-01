@@ -23,6 +23,16 @@ class StateA:
             for part in grants:
                 self.acl.setdefault(part, set()).add(pr)
         self.ctx = {iid: tl.vals[0] for iid, tl in w.ctx.items()}
+        # incremental indexes maintained by advance() (exactly equivalent to full scans)
+        self.by_cat = {}
+        for sid, r in self.sup.items():
+            self.by_cat.setdefault(r["category"], set()).add(sid)
+        self.by_cust = {}
+        for iid, r in self.inv.items():
+            self.by_cust.setdefault(r["customer"], set()).add(iid)
+        self.adj = {}
+        for a, b in self.edges:
+            self.adj.setdefault(a, set()).add(b)
         self.log = w.log
         self.pos = 0
         self.t = 0
@@ -33,21 +43,40 @@ class StateA:
             _, kind, p = self.log[self.pos]
             self.pos += 1
             if kind == "sup_upd":
-                self.sup[p[0]] = dict(self.sup[p[0]], **{p[1]: p[2]})
+                old = self.sup[p[0]]
+                self.sup[p[0]] = dict(old, **{p[1]: p[2]})
+                if p[1] == "category":
+                    self.by_cat[old["category"]].discard(p[0])
+                    self.by_cat.setdefault(p[2], set()).add(p[0])
             elif kind == "sup_ins":
                 self.sup[p[0]] = dict(p[1])
+                self.by_cat.setdefault(p[1]["category"], set()).add(p[0])
             elif kind == "sup_del":
-                self.sup.pop(p, None)
+                old = self.sup.pop(p, None)
+                if old is not None:
+                    self.by_cat[old["category"]].discard(p)
             elif kind == "inv_upd":
-                self.inv[p[0]] = dict(self.inv[p[0]], **{p[1]: p[2]})
+                old = self.inv[p[0]]
+                self.inv[p[0]] = dict(old, **{p[1]: p[2]})
+                if p[1] == "customer":
+                    self.by_cust[old["customer"]].discard(p[0])
+                    self.by_cust.setdefault(p[2], set()).add(p[0])
             elif kind == "inv_ins":
                 self.inv[p[0]] = dict(p[1])
+                self.by_cust.setdefault(p[1]["customer"], set()).add(p[0])
             elif kind == "inv_del":
-                self.inv.pop(p, None)
+                old = self.inv.pop(p, None)
+                if old is not None:
+                    self.by_cust[old["customer"]].discard(p)
             elif kind == "cert":
                 self.cert[p[0]] = (bool(p[1]), p[2])
             elif kind == "edge":
-                (self.edges.add if p[2] else self.edges.discard)((p[0], p[1]))
+                if p[2]:
+                    self.edges.add((p[0], p[1]))
+                    self.adj.setdefault(p[0], set()).add(p[1])
+                else:
+                    self.edges.discard((p[0], p[1]))
+                    self.adj.get(p[0], set()).discard(p[1])
             elif kind == "acl":
                 s = self.acl.setdefault(p[0], set())
                 (s.add if p[2] else s.discard)(p[1])
@@ -61,14 +90,12 @@ class StateA:
         return v and self.t < e
 
     def _elig(self, k):
-        rows = [(r["price"], sid) for sid, r in self.sup.items() if r["category"] == k and r["eligible"]]
+        rows = [(self.sup[sid]["price"], sid) for sid in self.by_cat.get(k, ()) if self.sup[sid]["eligible"]]
         rows.sort()
         return rows
 
     def _reach4(self, x):
-        adj = {}
-        for s, d in self.edges:
-            adj.setdefault(s, []).append(d)
+        adj = self.adj
         seen, frontier = {x}, [x]
         for _ in range(4):
             nxt = []
@@ -93,7 +120,7 @@ class StateA:
             el = self._elig(p["k"])
             v = (el[0][1], el[0][0]) if el else None
         elif tid == "T6_ABSENT_OVERDUE":
-            v = not any((not r["paid"]) and r["due_tick"] < self.t for r in self.inv.values() if r["customer"] == p["u"])
+            v = not any((not self.inv[i]["paid"]) and self.inv[i]["due_tick"] < self.t for i in self.by_cust.get(p["u"], ()))
         elif tid == "T7_TOP3":
             v = tuple(sid for _, sid in self._elig(p["k"])[:3])
         elif tid == "T8_PATH4":
@@ -118,7 +145,7 @@ class StateA:
             return {f"inv:{p['u'] % 8}"}
         if tid == "T8_PATH4":
             return {f"com:{self.node_comm[n]}" for n in self._reach4(p["x"])}
-        parts = {f"sup:{r['region']}" for r in self.sup.values() if r["category"] == p["k"]}
+        parts = {f"sup:{self.sup[sid]['region']}" for sid in self.by_cat.get(p["k"], ())}
         if tid in ("T3_EXIST_CERTIFIED", "T9_MIN_CERTIFIED"):
             parts.add("api")
         return parts
@@ -130,11 +157,11 @@ class StateA:
         if tid == "T1_EXIST_POINT":
             return {f"sup:{self.base_region[p['w']]}"}
         if tid == "T6_ABSENT_OVERDUE":
-            return {f"inv:{r['customer'] % 8}" for r in self.inv.values() if r["customer"] == p["u"]}
+            return {f"inv:{self.inv[i]['customer'] % 8}" for i in self.by_cust.get(p["u"], ())}
         if tid == "T8_PATH4":
             return {f"com:{self.node_comm[n]}" for n in self._reach4(p["x"])}
         if tid in ("T3_EXIST_CERTIFIED", "T5_MIN_SCAN"):          # full category scan
-            rows = [sid for sid, r in self.sup.items() if r["category"] == p["k"]]
+            rows = list(self.by_cat.get(p["k"], ()))
         else:                                                    # indexed probe of the eligible prefix
             lim = 4 if tid == "T7_TOP3" else 1
             rows = [sid for _, sid in self._elig(p["k"])[:lim]]

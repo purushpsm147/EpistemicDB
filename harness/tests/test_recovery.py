@@ -229,3 +229,72 @@ class DetectorSensitivity(unittest.TestCase):
         src = inspect.getsource(smoke.run_smoke)
         self.assertIn('"supplementary_checks"', src)
         self.assertNotIn('checks["S1', src)
+
+
+class ExactEquivalence(unittest.TestCase):
+    """Order 003-R item 2: optimizations must give exactly the same answers."""
+
+    def test_fast_bootstrap_bit_identical_to_generic(self):
+        from e001a import analysis as A
+        from e001a.rng import Rng
+        rng = Rng(42)
+
+        def agg():
+            o = [0, rng.randint(0, 30), 0, rng.randint(0, 20), 0, rng.randint(0, 5), rng.randint(0, 5)]
+            return {"R": sum(o), "o": o, "U": 0, "CA": o[1] + o[3], "cu": rng.random() * 1000}
+        xs = [agg() for _ in range(20)]
+        ys = [agg() for _ in range(20)]
+        generic = {"saving": lambda a, b: A.saving_stat(a, b), "ca": lambda a, b: A.d_ca_stat(a, b),
+                   "ab": lambda a, b: A.d_ab_stat(a, b)}           # wrappers defeat the fast path
+        fast = {"saving": A.saving_stat, "ca": A.d_ca_stat, "ab": A.d_ab_stat}
+        for k in fast:
+            for seed in (1, 7, 99):
+                self.assertEqual(A.paired_bootstrap(xs, ys, fast[k], 2000, seed),
+                                 A.paired_bootstrap(xs, ys, generic[k], 2000, seed), k)
+        zero = [dict(a, CA=0, cu=0.0) for a in xs]
+        for st in (A.saving_stat, lambda a, b: A.saving_stat(a, b)):
+            with self.assertRaises(A.AnalysisBlocker):
+                A.paired_bootstrap(zero, ys, st, 50, 1)
+
+    def test_world_memos_equal_unmemoized_results(self):
+        from e001a import world as W
+        w = W.generate(MANIFEST, "P12", "unit", 11, "unit-salt", rates={"r_mat": 0.1, "r_f": 0.4, "r_nonf": 0.2},
+                       sizes=dict(ticks=200, suppliers=120, categories=3, invoices=150, customers=10, nodes=60,
+                                  communities=10, edges=200, items=12, requests=60))
+        for t in (0, 37, 120, 199):
+            for c in range(3):
+                ref = [(sid, w.sup_at(sid, t)) for sid in sorted(w.cat_rows.get(c, ()))
+                       if w.sup_at(sid, t) is not None and w.sup_at(sid, t)["category"] == c]
+                self.assertEqual(w.sup_rows_in_cat(c, t), ref)
+                self.assertEqual(w.sup_rows_in_cat(c, t, (0, 2)), [x for x in ref if x[1]["region"] in (0, 2)])
+            for g in range(8):
+                ref = sum(1 for tl in w.inv.values() for r in [tl.at(t)] if r is not None and r["customer"] % 8 == g)
+                self.assertEqual(w.count_inv_in_groups({g}, t), ref)
+            for reg in range(5):
+                ref = sum(1 for tl in w.sup.values() for r in [tl.at(t)] if r is not None and r["region"] == reg)
+                self.assertEqual(w.count_sup_in_regions({reg}, t), ref)
+            for n in range(0, 60, 7):
+                self.assertEqual(w.out_edges(n, t), sorted(d for d in w.out_cand.get(n, ()) if w.edge_at(n, d, t)))
+        import pickle
+        w2 = pickle.loads(pickle.dumps(w))
+        self.assertEqual(w2._memo, {})                     # no memoized answers reach oracle processes
+
+    def test_pool_and_oneshot_oracles_identical(self):
+        from e001a import world as W
+        from e001a.engine import Engine
+        w = W.generate(MANIFEST, "P12", "unit", 12, "unit-salt", rates={"r_mat": 0.1, "r_f": 0.4, "r_nonf": 0.2},
+                       sizes=dict(ticks=200, suppliers=120, categories=3, invoices=150, customers=10, nodes=60,
+                                  communities=10, edges=200, items=12, requests=60))
+        recs = []
+        for pid in ("B0f", "C1", "NC2"):
+            rs = Engine(MANIFEST, w, pid, {}).run()
+            for r in rs:
+                r["config_index"] = 0
+            recs += rs
+        qs = R.build_queries(recs)
+        one = R.run_oracles(w, qs)
+        with R.OraclePool() as pool:
+            a = R.run_oracles(w, qs, pool=pool)
+            b = R.run_oracles(w, qs, pool=pool)            # second job: no state carried across jobs
+        self.assertEqual(one, a)
+        self.assertEqual(a, b)

@@ -73,6 +73,20 @@ def rates(world_aggs):
     return ca / R, unwarranted / R
 
 
+def _fast_columns(xs, ys, stat):
+    """Columns for the exactly-equivalent fast path of the three ratio statistics used by
+    the analysis (Order 003-R: efficient, identical analysis). Integer counts give identical
+    ratios in any order; CU (float) is summed in the same resampled order as the generic
+    path, so every replicate is bit-identical."""
+    if stat is saving_stat:
+        return "saving", [a["cu"] for a in xs], [a["CA"] for a in xs], [a["cu"] for a in ys], [a["CA"] for a in ys]
+    if stat is d_ca_stat:
+        return "ratio", [a["CA"] for a in xs], [a["R"] for a in xs], [a["CA"] for a in ys], [a["R"] for a in ys]
+    if stat is d_ab_stat:
+        return "ratio", [a["o"][6] for a in xs], [a["R"] for a in xs], [a["o"][6] for a in ys], [a["R"] for a in ys]
+    return None
+
+
 def paired_bootstrap(xs, ys, stat, resamples, seed):
     """xs, ys: per-world aggregates (same world order). stat(xs_sample, ys_sample) -> float.
     Returns sorted replicate list; raises AnalysisBlocker on undefined replicate."""
@@ -80,6 +94,22 @@ def paired_bootstrap(xs, ys, stat, resamples, seed):
     assert n == len(ys) and n > 0
     rng = Rng(seed)
     out = []
+    cols = _fast_columns(xs, ys, stat)
+    if cols is not None:
+        kind, xn, xd, yn, yd = cols
+        for _ in range(resamples):
+            idx = [rng.randint(0, n - 1) for _ in range(n)]
+            if kind == "saving":
+                cx, ax = sum(xn[i] for i in idx), sum(xd[i] for i in idx)
+                cy, ay = sum(yn[i] for i in idx), sum(yd[i] for i in idx)
+                if ax == 0 or ay == 0:
+                    raise AnalysisBlocker("zero-denominator bootstrap replicate (addendum 4): cell inconclusive")
+                v = 1.0 - (cx / ax) / (cy / ay)
+            else:
+                v = sum(xn[i] for i in idx) / sum(xd[i] for i in idx) - sum(yn[i] for i in idx) / sum(yd[i] for i in idx)
+            out.append(v)
+        out.sort()
+        return out
     for _ in range(resamples):
         idx = [rng.randint(0, n - 1) for _ in range(n)]
         v = stat([xs[i] for i in idx], [ys[i] for i in idx])
@@ -105,15 +135,18 @@ def one_sided_upper(reps, level):
     return reps[min(len(reps) - 1, int(level * len(reps)))]
 
 
+def d_ca_stat(xs, ys):
+    return rates(xs)[0] - rates(ys)[0]
+
+
+def d_ab_stat(xs, ys):
+    return rates(xs)[1] - rates(ys)[1]
+
+
 def matched_utility(x_aggs, y_aggs, resamples, seed, margin=0.005):
     """Non-inferiority on correct-authorized rate and unwarranted abstention (both one-sided 95%)."""
-    def d_ca(xs, ys):
-        return rates(xs)[0] - rates(ys)[0]
-
-    def d_ab(xs, ys):
-        return rates(xs)[1] - rates(ys)[1]
-    r1 = paired_bootstrap(x_aggs, y_aggs, d_ca, resamples, seed)
-    r2 = paired_bootstrap(x_aggs, y_aggs, d_ab, resamples, seed ^ 0xABCDEF)
+    r1 = paired_bootstrap(x_aggs, y_aggs, d_ca_stat, resamples, seed)
+    r2 = paired_bootstrap(x_aggs, y_aggs, d_ab_stat, resamples, seed ^ 0xABCDEF)
     return one_sided_lower(r1, 0.95) >= -margin and one_sided_upper(r2, 0.95) <= margin
 
 

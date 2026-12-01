@@ -249,23 +249,13 @@ class Reader:
     def bfs4(self, x, O=None):
         """4-hop BFS from x. O records every executed adjacency read, in execution order:
         ("adj", node, [out-neighbours]). Exact replay (B3/B4L) compares these raw results,
-        not the reachable-set summary."""
+        not the reachable-set summary. The pure traversal is memoized in the world
+        (World.bfs4_at); charging and logging are unchanged."""
         key = ("bfs4", x)
         if key in self.cache:
             reach, parent, comms, adj = self.cache[key]
         else:
-            reach, parent, frontier, adj = {x}, {}, [x], []
-            for _ in range(4):
-                nxt = []
-                for n in frontier:
-                    outs = self.w.out_edges(n, self.t_snap)
-                    adj.append((n, list(outs)))
-                    for d in outs:
-                        if d not in reach:
-                            reach.add(d)
-                            parent[d] = n
-                            nxt.append(d)
-                frontier = nxt
+            reach, parent, adj = self.w.bfs4_at(x, self.t_snap)
             self._q(key, self.acc["graph_neighbours"] * len(adj), GRAPH, self._l("graph_neighbours", len(adj)))
             comms = {com_part(self.w.node_comm[n]) for n in reach}
             self.cache[key] = (reach, parent, comms, adj)
@@ -279,7 +269,12 @@ class Reader:
         key = ("member_cat", cat)
         if key not in self.cache:
             self._q(key, 2.0, SUP, self._l("version_read"))      # §5.3 membership maintenance: 2 QCU
-            self.cache[key] = frozenset(sup_part(r["region"]) for _, r in self.w.sup_rows_in_cat(cat, self.t_snap))
+            mk = ("parts", cat, self.t_snap)
+            parts = self.w._memo.get(mk)
+            if parts is None:
+                parts = frozenset(sup_part(r["region"]) for _, r in self.w.sup_rows_in_cat(cat, self.t_snap))
+                self.w._memo[mk] = parts
+            self.cache[key] = parts
         self.deps[("cat", cat, None)] = self.w.cat_rvc(cat, self.t_snap)
         return self.cache[key]
 

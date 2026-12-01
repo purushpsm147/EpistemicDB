@@ -82,6 +82,7 @@ class World:
         self.flags = {}
         self.writes = {"sup": [], "inv": [], "api": [], "graph": []}
         self._count_cache = {}
+        self._memo = {}           # pure per-(key, tick) query results; valid once generation is done
 
     def table_writes(self, table, t0, t1):
         """True iff any write to `table` with t0 < tick <= t1."""
@@ -89,38 +90,85 @@ class World:
         i = bisect.bisect_right(ts, t0)
         return i < len(ts) and ts[i] <= t1
 
+    def __getstate__(self):
+        """Pickled for the oracle processes WITHOUT any memoized query results: each oracle
+        evaluator recomputes everything from the history itself (no answer sharing)."""
+        d = dict(self.__dict__)
+        d["_memo"], d["_count_cache"] = {}, {}
+        return d
+
+    def __setstate__(self, d):
+        self.__dict__.update(d)
+
     def table_write_count(self, table, t0, t1):
         """Number of writes to `table` with t0 < tick <= t1."""
         ts = self.writes[table]
         return bisect.bisect_right(ts, t1) - bisect.bisect_right(ts, t0)
 
+    def _partition_counts(self):
+        """Per-partition row-count step functions built once by replaying base + log in
+        order: inv group = customer % 8 (customer moves change it), supplier region
+        (immutable). Exact counts at any tick by bisection."""
+        if "steps" in self._count_cache:
+            return self._count_cache["steps"]
+        inv_g = {iid: r["customer"] % 8 for iid, r in self.base["inv"].items()}
+        sup_r = {sid: r["region"] for sid, r in self.base["sup"].items()}
+        cnt = {("inv", g): 0 for g in range(8)}
+        cnt.update({("sup", r): 0 for r in range(5)})
+        for g in inv_g.values():
+            cnt[("inv", g)] += 1
+        for r in sup_r.values():
+            cnt[("sup", r)] += 1
+        steps = {k: ([0], [v]) for k, v in cnt.items()}
+
+        def put(k, t):
+            ts, vs = steps[k]
+            if ts[-1] == t:
+                vs[-1] = cnt[k]
+            else:
+                ts.append(t)
+                vs.append(cnt[k])
+        for t, kind, p in self.log:
+            if kind == "inv_ins":
+                g = p[1]["customer"] % 8
+                inv_g[p[0]] = g
+                cnt[("inv", g)] += 1
+                put(("inv", g), t)
+            elif kind == "inv_del":
+                g = inv_g.pop(p)
+                cnt[("inv", g)] -= 1
+                put(("inv", g), t)
+            elif kind == "inv_upd" and p[1] == "customer":
+                g0, g1 = inv_g[p[0]], p[2] % 8
+                if g0 != g1:
+                    inv_g[p[0]] = g1
+                    cnt[("inv", g0)] -= 1
+                    cnt[("inv", g1)] += 1
+                    put(("inv", g0), t)
+                    put(("inv", g1), t)
+            elif kind == "sup_ins":
+                r = p[1]["region"]
+                sup_r[p[0]] = r
+                cnt[("sup", r)] += 1
+                put(("sup", r), t)
+            elif kind == "sup_del":
+                r = sup_r.pop(p)
+                cnt[("sup", r)] -= 1
+                put(("sup", r), t)
+        self._count_cache["steps"] = steps
+        return steps
+
+    def _count_at(self, key, t):
+        ts, vs = self._partition_counts()[key]
+        return vs[bisect.bisect_right(ts, t) - 1]
+
     def count_inv_in_groups(self, groups, t):
         """Number of invoice rows present at t whose partition (customer group) is in `groups`."""
-        key = ("inv_groups", t, frozenset(groups))
-        c = self._count_cache.get(key)
-        if c is None:
-            c = 0
-            if groups:
-                for tl in self.inv.values():
-                    r = tl.at(t)
-                    if r is not None and r["customer"] % 8 in groups:
-                        c += 1
-            self._count_cache[key] = c
-        return c
+        return sum(self._count_at(("inv", g), t) for g in sorted(groups))
 
     def count_sup_in_regions(self, regions, t):
         """Number of supplier rows present at t whose partition (region) is in `regions`."""
-        key = ("sup_regions", t, frozenset(regions))
-        c = self._count_cache.get(key)
-        if c is None:
-            c = 0
-            if regions:
-                for tl in self.sup.values():
-                    r = tl.at(t)
-                    if r is not None and r["region"] in regions:
-                        c += 1
-            self._count_cache[key] = c
-        return c
+        return sum(self._count_at(("sup", r), t) for r in sorted(regions))
 
     # ---------------- accessors (history index) ----------------
     def sup_at(self, sid, t):
@@ -144,7 +192,12 @@ class World:
         return bool(tl.at(t)) if tl else False
 
     def out_edges(self, s, t):
-        return sorted(d for d in self.out_cand.get(s, ()) if self.edge_at(s, d, t))
+        key = ("out", s, t)
+        v = self._memo.get(key)
+        if v is None:
+            v = sorted(d for d in self.out_cand.get(s, ()) if self.edge_at(s, d, t))
+            self._memo[key] = v
+        return list(v)
 
     def rvc_at(self, key, t):
         tl = self.rvc.get(key)
@@ -169,12 +222,43 @@ class World:
         return tl.at(t) if tl else None
 
     def sup_rows_in_cat(self, cat, t, regions=None):
-        out = []
-        for sid in sorted(self.cat_rows.get(cat, ())):
-            r = self.sup_at(sid, t)
-            if r is not None and r["category"] == cat and (regions is None or r["region"] in regions):
-                out.append((sid, r))
-        return out
+        """Rows of category `cat` at tick t (id order), optionally restricted to regions.
+        Memoized per (cat, t): the world is immutable once generated (exact same result)."""
+        key = ("cat", cat, t)
+        rows = self._memo.get(key)
+        if rows is None:
+            rows = []
+            for sid in sorted(self.cat_rows.get(cat, ())):
+                r = self.sup_at(sid, t)
+                if r is not None and r["category"] == cat:
+                    rows.append((sid, r))
+            self._memo[key] = rows
+        if regions is None:
+            return list(rows)
+        return [(sid, r) for sid, r in rows if r["region"] in regions]
+
+    def bfs4_at(self, x, t):
+        """Pure 4-hop BFS from x at tick t: (reach, parent, adjacency reads in execution
+        order). Memoized per (x, t); callers receive copies."""
+        key = ("bfs4", x, t)
+        v = self._memo.get(key)
+        if v is None:
+            reach, parent, frontier, adj = {x}, {}, [x], []
+            for _ in range(4):
+                nxt = []
+                for n in frontier:
+                    outs = self.out_edges(n, t)
+                    adj.append((n, list(outs)))
+                    for d in outs:
+                        if d not in reach:
+                            reach.add(d)
+                            parent[d] = n
+                            nxt.append(d)
+                frontier = nxt
+            v = (frozenset(reach), dict(parent), tuple((n, tuple(o)) for n, o in adj))
+            self._memo[key] = v
+        reach, parent, adj = v
+        return set(reach), dict(parent), [(n, list(o)) for n, o in adj]
 
     def inv_rows_of(self, cust, t):
         out = []
@@ -445,6 +529,8 @@ def generate(m, cell_id, split, index, salt_str, rates=None, sizes=None, overrid
     for t, iid in sorted(flips):
         w.apply(t, "ctx", (iid, not w.ctx[iid].last()))
     w.log.sort(key=lambda e: e[0])     # stable: keeps same-tick order of earlier events
+    w._memo.clear()                    # memos are only valid for the finished history
+    w._count_cache.clear()
     return w
 
 

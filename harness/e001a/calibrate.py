@@ -29,7 +29,7 @@ def _O_canon(w, item, t, m):
     return _repr_O(d.O, "canon")
 
 
-def measure_full(w, m):
+def measure_full(w, m, pool=None):
     """Per reuse interval (consecutive requests on an item): material / immaterial counts,
     with c* agreed by evaluators A and B; plus floor counts per request.
 
@@ -44,7 +44,7 @@ def measure_full(w, m):
     evaluator B's c*; each share is reported as a [lower, upper] bound, with explicitly
     ambiguous intervals in between (no causal claim from co-occurrence)."""
     qs = [{"qid": f"{r.idx}", "item_id": r.item_id, "t": r.tick, "principal": r.principal} for r in w.requests]
-    orc = R.run_oracles(w, qs)             # raises OracleDisagreement on any A/B mismatch
+    orc = R.run_oracles(w, qs, pool=pool)  # raises OracleDisagreement on any A/B mismatch
     items = {it.item_id: it for it in w.items}
     from . import attribution as AT, oracle_b
     aidx = AT.domain_index(AT.event_effects(w))
@@ -103,7 +103,7 @@ def calibrate_cell(m, cell_id, stage_run=None, worlds=None, max_iter=None, tol=N
         tot = {}
         for i in range(worlds):
             w = generate(m, cell_id, "dev", i, "dev-public", rates=rates, sizes=sizes, overrides=overrides)
-            for k, v in measure_full(w, m).items():
+            for k, v in measure_full(w, m, pool=pool).items():   # `pool` bound in calibrate_cell
                 tot[k] = tot.get(k, 0) + v
             if stage_run is not None:
                 stage_run.check()
@@ -136,6 +136,14 @@ def calibrate_cell(m, cell_id, stage_run=None, worlds=None, max_iter=None, tol=N
             lo, hi = (mid, hi) if val < target else (lo, mid)
         return None
 
+    pool = R.OraclePool()                   # persistent isolated evaluator workers (A and B)
+    try:
+        return _calibrate(m, cell_id, tg, ps, run, within, bisect, log)
+    finally:
+        pool.close()
+
+
+def _calibrate(m, cell_id, tg, ps, run, within, bisect, log):
     r_mat = bisect("r_mat", tg["p_material"], {"r_mat": 0.0, "r_f": 0.0, "r_nonf": 0.0}, "p_material")
     if r_mat is None:
         return {"status": "failed_r_mat_report_to_director", "log": log}

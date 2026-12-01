@@ -1,0 +1,22 @@
+{
+ "B_calibration": {
+  "authorized_by": null,
+  "cap_s": 10800,
+  "code_sha256": "<filled at approval for the exact reviewed head>",
+  "conservative_projection_s": 30635.82458549202,
+  "manifest_sha256": "3cb015cbf088f32402f9113debf55b168c7e9739a8890d51cf6a642f87d65549",
+  "reason": "conservative B projection exceeds the B cap (readiness.require would refuse)",
+  "references": {
+   "budget_evidence": [
+    "harness/artifacts/profiling_003R/RESULTS.md",
+    "harness/artifacts/profiling_003R2/RESULTS.md"
+   ],
+   "original_stage_a_result": "FAIL",
+   "original_stage_a_run": "stageA_2026-12-01",
+   "s1_review": "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6134398456",
+   "supplementary_check": "S1_detector_sensitivity_fixture"
+  },
+  "stage": "B_calibration",
+  "status": "proposed_NOT_APPROVABLE"
+ }
+}

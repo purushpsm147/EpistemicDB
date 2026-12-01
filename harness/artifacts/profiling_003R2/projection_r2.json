@@ -1,0 +1,56 @@
+{
+ "B_nominal_s": 20423.88305699468,
+ "B_x1_5_s": 30635.82458549202,
+ "alternative_lazy_attribution_nominal_s": 16394.101171048656,
+ "alternative_lazy_attribution_x1_5_s": 24591.151756572985,
+ "cap_s": 10800,
+ "checkpoint_cpu_each": 0.00017498500000000304,
+ "decision": "OVER_CAP_STOP",
+ "per_cell": {
+  "P07": {
+   "apriori_bounds": [
+    6784,
+    7014
+   ],
+   "base_gen_s": 0.3845529999999999,
+   "measured_attr_queries": [
+    1079,
+    1421
+   ],
+   "run_attr_bound_s": 1.5378303169601486,
+   "run_nonattr_s": 0.8670290000000003
+  },
+  "P09": {
+   "apriori_bounds": [
+    25028,
+    22396
+   ],
+   "base_gen_s": 0.7652330000000003,
+   "measured_attr_queries": [
+    20793,
+    17860
+   ],
+   "run_attr_bound_s": 6.857548612094066,
+   "run_nonattr_s": 1.716708999999998
+  },
+  "P12": {
+   "apriori_bounds": [
+    33196,
+    30766
+   ],
+   "base_gen_s": 0.584052999999999,
+   "measured_attr_queries": [
+    16706,
+    15186
+   ],
+   "run_attr_bound_s": 0.0,
+   "run_nonattr_s": 1.2516019999999948
+  }
+ },
+ "previous_projection_R": {
+  "B_x1_5": 16465
+ },
+ "required_mean_run_cost_s_for_cap_x1_5": 0.8035714285714286,
+ "sensitivity_low_rates_nominal_s": 9747.204527053644,
+ "worst_nonattr_run_s": 1.716708999999998
+}

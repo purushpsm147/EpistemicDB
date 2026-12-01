@@ -123,8 +123,10 @@ class LedgerAndPreflight(unittest.TestCase):
         self.assertEqual(e["cpu_internal"], 4.163287)
         prof = sum(led.entry(r)["charged"] for r in ("profiling-003R-P1", "profiling-003R-P2"))
         self.assertLessEqual(prof, 300.0)                          # Order 003-R profiling allowance
-        self.assertAlmostEqual(led.used("A_pilot_smoke"), 4.282085 + prof)
-        for r in ("profiling-003R-P1", "profiling-003R-P2"):
+        prof2 = led.entry("profiling-003R2-Q1")["charged"]
+        self.assertLessEqual(prof2, 300.0)                         # Order 003-R2 profiling allowance
+        self.assertAlmostEqual(led.used("A_pilot_smoke"), 4.282085 + prof + prof2)
+        for r in ("profiling-003R-P1", "profiling-003R-P2", "profiling-003R2-Q1"):
             self.assertEqual(led.entry(r)["charged"], led.entry(r)["cpu_external"])
         self.assertFalse(led.d["pilot"]["passed"])
         self.assertFalse(led.d["reserve"]["auto_borrow"])

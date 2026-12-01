@@ -26,6 +26,15 @@
    "ref": "Order 003-R profiling P2 (baseline vs optimized), charged to remaining A budget external watchdog",
    "run_id": "profiling-003R-P2",
    "stage": "A_pilot_smoke"
+  },
+  {
+   "bytes": 22283,
+   "charged": 110.28558100000001,
+   "cpu_external": 110.28558100000001,
+   "cpu_internal": 0.0,
+   "ref": "Order 003-R2 calibration-path profiling (synthetic), charged to remaining A budget external watchdog",
+   "run_id": "profiling-003R2-Q1",
+   "stage": "A_pilot_smoke"
   }
  ],
  "halted": {},

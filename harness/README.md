@@ -72,6 +72,25 @@ python -m e001a.cli dev-run --cell C --index I --out runs   # Stage C
 
   Profiling results, equivalence checks and the updated projection are in `artifacts/profiling_003R/`. **Stage B is still projected over its cap** (STOP; options are listed there). C and D+E are projected within their caps.
 
+## Order 003-R2 (director review 6134398456)
+- **Readiness record** (`readiness.py`): B/C require a director-approved record bound to the stage, the manifest and the SHA-256 of the e001a sources. It must reference the original Stage A FAIL and S1, and carry a conservative projection within the cap. It is not a gate opening, and none exists in the repository. The proposal (`artifacts/profiling_003R2/readiness_B_PROPOSAL.json`) is **not approvable**, because B is projected over its cap.
+- **Attribution:**
+  - change-point values come from both isolated evaluators, batched per world;
+  - write-tick changes include "time" unless a due crossing or certification expiry is ruled out;
+  - changes between write ticks are "time" or "unresolved" (unresolved counts as ambiguous);
+  - attribution is scoped to P07/P09;
+  - the inclusive band rule is applied to the whole [L, U];
+  - zero material intervals means stop;
+  - targets are re-checked at the final q_auth.
+- **Calibration path:** exact base-world reuse, cached O derivations and batched queries, with the unoptimized reference kept for equivalence. The oracle pool was removed.
+- **Resource hardening:**
+  - the preflight counts watchdog wall + kill grace + finalization, and checks the disk reserve;
+  - the watchdog reconciles external CPU automatically;
+  - gated stages refuse unreconciled runs and any alternate ledger;
+  - an exclusive ledger lock prevents parallel runs;
+  - bootstrap never overwrites an existing ledger.
+- **Profiling and projection:** `artifacts/profiling_003R2/RESULTS.md`. **B is still over its cap (30,636 s ×1.5 vs 10,800 s): STOP.** Alternatives are listed there.
+
 ## Budget and artifacts (§12)
 - (Superseded in part by Order 003-R: the ledger is now the single persistent `BUDGET_LEDGER.json`, not a per-run-directory file.) Each stage runs under `with budget.StageRun(...)`. Children (oracle processes, the CE suite) get an OS CPU limit (`RLIMIT_CPU`) equal to the stage's remaining budget, and this process gets a SIGXCPU guard that is re-armed at every check. Checks run between policy configurations, worlds and calibration runs. Any exception persists the consumption and labels the stage incomplete. The artifact cap counts every byte in the run directory, metadata included. Cumulative CPU (own plus waited-for children, i.e. the oracle processes) is kept per stage in `<out>/budget_ledger.json`, so the cap holds across invocations. A stage that reaches its cap is **halted**: its artifacts stay, `<stage>.INCOMPLETE.json` labels them, and the stage refuses to resume without a director decision. No stage borrows another stage's cap, and the 0.5 h reserve is never drawn automatically.
 - Stage A measures per-evaluation policy, memoized-oracle and authorization-check CPU separately, and projects B, C, D+E and F pessimistically:

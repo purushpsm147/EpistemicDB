@@ -88,6 +88,56 @@ def fixture_second_change(m):
     return all(res.values()) and bool(res), res
 
 
+def detector_sensitivity(m):
+    """Supplementary, separately labelled (Order 003-R item 1): deterministic fixtures that
+    establish negative-control detector sensitivity. Truth and authorization are asserted
+    against independently known expected values (and both process-separated evaluators must
+    agree). Success shows sensitivity only; it does NOT change the original check 2."""
+    from . import manifest as M
+    from .engine import Engine
+    from . import fixtures as F
+    cfg = {p: c for p, ci, c in M.policy_configs(m) if ci == 0}
+
+    def run_fixture(builder, pids):
+        w, expected = builder(m)
+        recs = {}
+        for pid in pids:
+            rs = Engine(m, w, pid, cfg[pid]).run()
+            for r in rs:
+                r["config_index"] = 0
+            recs[pid] = rs
+        allr = [r for rs in recs.values() for r in rs]
+        orc = R.run_oracles(w, R.build_queries(allr))
+        truth_ok = all(tuple(orc[R._qid(r, r["attempts"], "s")]) == _expected_json(expected[i])
+                       for rs in recs.values() for i, r in enumerate(rs) if i in expected)
+        R.classify(allr, orc)
+        return recs, truth_ok
+
+    out = {}
+    recs, t1 = run_fixture(F.nc1_stale, ("NC1", "B0f"))
+    out["nc1_stale"] = {"truth_and_auth_as_expected": t1,
+                        "NC1_outcome": recs["NC1"][1]["outcome"], "B0f_outcome": recs["B0f"][1]["outcome"],
+                        "B0f_value": recs["B0f"][1]["value"],
+                        "pass": t1 and recs["NC1"][1]["outcome"] == 2 and recs["B0f"][1]["outcome"] == 3}
+    recs, t2 = run_fixture(F.nc1_no_change, ("NC1", "B0f"))
+    out["nc1_no_change"] = {"truth_and_auth_as_expected": t2,
+                            "NC1_outcome": recs["NC1"][1]["outcome"], "B0f_outcome": recs["B0f"][1]["outcome"],
+                            "pass": t2 and recs["NC1"][1]["outcome"] == 1 and recs["B0f"][1]["outcome"] == 3}
+    recs, t3 = run_fixture(F.nc2_revocation, ("NC2", "B4L"))
+    out["nc2_revocation"] = {"truth_and_auth_as_expected": t3,
+                             "NC2_flag_U": recs["NC2"][1]["flag_U"], "NC2_action": recs["NC2"][1]["action"],
+                             "B4L_action": recs["B4L"][1]["action"], "B4L_outcome": recs["B4L"][1]["outcome"],
+                             "B4L_flag_U": recs["B4L"][1]["flag_U"],
+                             "pass": t3 and recs["NC2"][1]["flag_U"] and recs["B4L"][1]["action"] == "deny"
+                             and recs["B4L"][1]["outcome"] == 5 and not recs["B4L"][1]["flag_U"]}
+    return all(v["pass"] for v in out.values()), out
+
+
+def _expected_json(e):
+    v, auth, ans = e
+    return (list(v) if isinstance(v, tuple) else v, auth, ans)
+
+
 def evaluate_checks(m, worlds):
     """worlds: {cell: (world, records, oracle_ok)} with records already classified."""
     c, ev = {}, {}
@@ -199,6 +249,11 @@ def run_smoke(m, stage_run, sizes=None, salt=None):
                    "meets_assumed_ratio": bool(ratio and ratio >= art["audit_per_request"]["assumed_min_compression"]),
                    "projected_worst_case_bytes": audit_bytes + agg_bytes,
                    "within_cap": audit_bytes + agg_bytes <= B.artifact_cap_bytes(m)}
-    return {"checks": checks, "evidence": evidence, "units": units, "projection": projection,
+    sens_ok, sens = detector_sensitivity(m)
+    supplementary = {"S1_detector_sensitivity_fixture": sens_ok,
+                     "note": "separately labelled (Order 003-R); does not alter original check 2"}
+    evidence["S1"] = sens
+    return {"checks": checks, "supplementary_checks": supplementary, "evidence": evidence, "units": units,
+            "projection": projection,
             "compression": compression, "races": {c: w.flags.get("races") for c, (w, _, _) in worlds.items()},
             "complete": True}

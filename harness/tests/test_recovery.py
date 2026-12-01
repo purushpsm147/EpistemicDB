@@ -203,3 +203,29 @@ class LedgerAndPreflight(unittest.TestCase):
             self.assertIn("exceeds the remaining stage budget", p2.stderr)
             with open(rep) as fh:
                 self.assertEqual(json.load(fh)["affinity"], [cpu])
+
+
+class DetectorSensitivity(unittest.TestCase):
+    def test_fixtures_independent_truth_and_outcomes(self):
+        from e001a import smoke, fixtures as F, oracle_a
+        ok, ev = smoke.detector_sensitivity(MANIFEST)
+        self.assertTrue(ok, ev)
+        self.assertEqual(ev["nc1_stale"]["NC1_outcome"], 2)
+        self.assertEqual(tuple(ev["nc1_stale"]["B0f_value"]), (2, 9.0))
+        self.assertEqual(ev["nc1_no_change"]["NC1_outcome"], 1)
+        self.assertTrue(ev["nc2_revocation"]["NC2_flag_U"])
+        self.assertEqual(ev["nc2_revocation"]["B4L_action"], "deny")
+        # independently asserted truth, per evaluator (not only agreement)
+        for builder in (F.nc1_stale, F.nc1_no_change, F.nc2_revocation):
+            w, exp = builder(MANIFEST)
+            q = [{"qid": "x", "item_id": 0, "t": 30, "principal": w.requests[1].principal}]
+            for res in (oracle_a.evaluate(w, q), oracle_b.evaluate(w, q)):
+                v, auth, ans = res["x"]
+                self.assertEqual((tuple(v), auth, ans), exp[1])
+
+    def test_supplementary_check_does_not_touch_original_checks(self):
+        import inspect
+        from e001a import smoke
+        src = inspect.getsource(smoke.run_smoke)
+        self.assertIn('"supplementary_checks"', src)
+        self.assertNotIn('checks["S1', src)

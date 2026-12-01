@@ -139,12 +139,24 @@ class CalibrationMeasure(unittest.TestCase):
 
 
 class Gates(unittest.TestCase):
-    def test_all_stages_closed_in_repo(self):
+    """Order 003-A (review 6124415023): only A_pilot_smoke may be open, and only for the
+    exact manifest SHA-256; every other stage stays closed; fail-closed otherwise."""
+    def test_only_stage_a_open_for_exact_manifest(self):
         g = gates.load()
-        for s in gates.STAGES:
+        for s in ("B_calibration", "C_dev_tuning", "D_heldout", "F_sweep"):
             self.assertFalse(g[s]["open"], s)
-        with self.assertRaises(gates.GateClosed):
-            gates.require("B_calibration", MANIFEST["_sha256"])
+            with self.assertRaises(gates.GateClosed):
+                gates.require(s, MANIFEST["_sha256"])
+        a = g["A_pilot_smoke"]
+        if a.get("open"):
+            self.assertEqual(a["manifest_sha256"], MANIFEST["_sha256"])
+            self.assertIn("6124415023", a["authorized_by"])
+            gates.require("A_pilot_smoke", MANIFEST["_sha256"])
+            with self.assertRaises(gates.GateClosed):
+                gates.require("A_pilot_smoke", "0" * 64)            # any other manifest: refused
+        else:
+            with self.assertRaises(gates.GateClosed):
+                gates.require("A_pilot_smoke", MANIFEST["_sha256"])
 
 
 if __name__ == "__main__":

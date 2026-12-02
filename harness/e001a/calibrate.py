@@ -140,7 +140,12 @@ def calibrate_cell(m, cell_id, stage_run=None, worlds=None, max_iter=None, tol=N
     alone, and is fully evaluated for the final joint check and every floor-repair run.
     Skipped diagnostics are logged as "not_evaluated", never zero. lazy=False is the eager
     reference (attribution in every run); both give identical rates, statuses and every
-    decision-relevant count and bound (tests). split/salt default to the development
+    decision-relevant count and bound (tests). LIMITATION (review 6144518290): in skipped
+    runs the attribution-only change-point queries are not issued, so an A/B evaluator
+    disagreement that would occur ONLY on those queries is not observed there (both
+    evaluators still label every request in every run, and the final joint and floor-repair
+    checks issue the full attribution queries). Equivalence is claimed for calibration
+    decisions, not for all possible diagnostic failures. split/salt default to the development
     seeds; unit tests pass a synthetic unit salt (never the study seeds)."""
     cal = m["calibration"]
     worlds = worlds or cal["worlds"]

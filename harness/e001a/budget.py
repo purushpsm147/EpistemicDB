@@ -221,6 +221,22 @@ class Ledger:
             return dict(e)
 
 
+def trajectory(led, stage, cells_total, cap_s, planning_target_s=None, current_run_cpu=0.0, current_complete=True):
+    """Budget trajectory at a cell boundary (Order 003-R4): CPU used so far in the stage,
+    completed cells, mean per completed cell, linear projection to all cells, and an
+    ADVISORY flag when the projection exceeds the planning target. Advisory only: never a
+    stop criterion; the hard cap is enforced separately by StageRun."""
+    done = [e for e in led.d["entries"] if e["stage"] == stage]
+    used = sum(e["charged"] for e in done) + (current_run_cpu if current_complete else 0.0)
+    n = len(done) + (1 if current_complete else 0)
+    mean = used / n if n else 0.0
+    proj = mean * cells_total
+    return {"stage": stage, "cells_done": n, "cells_total": cells_total, "used_s": used, "mean_per_cell_s": mean,
+            "projected_total_s": proj, "hard_cap_s": cap_s, "planning_target_s": planning_target_s,
+            "advisory_over_planning_target": bool(planning_target_s is not None and proj > planning_target_s),
+            "projected_over_hard_cap": proj > cap_s, "note": "advisory report; not a stop criterion"}
+
+
 def require_reconciled(led):
     """Every earlier execution must carry its external (watchdog) CPU charge before the next
     invocation; otherwise the ledger might under-charge it. Fail closed."""

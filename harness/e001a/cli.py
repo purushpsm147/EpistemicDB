@@ -105,6 +105,13 @@ def cmd_calibrate(a, m):
                 res = {"status": "stop_oracle_disagreement", "detail": str(e)}
             res.update(cell=a.cell, manifest_sha256=m["_sha256"], complete=True)
             _write_json(sr, f"B_calibration_{a.cell}.json", res)
+            # budget trajectory at the cell boundary (advisory; not a stop rule)
+            from . import amendment as AMD
+            sr._checkpoint()
+            traj = B.trajectory(sr.led, "B_calibration", len(m["cells"]), sr.cap,
+                                AMD.planning_target(m, "B_calibration"), current_complete=False)
+            _write_json(sr, f"B_trajectory_after_{a.cell}.json", traj)
+            print(json.dumps({"budget_trajectory": traj}, indent=1))
             _timing(sr, f"B_calibration_{a.cell}.timing.json", sr.used())
             sr.close()
     except B.BudgetExceeded as e:

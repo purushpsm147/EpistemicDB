@@ -97,9 +97,15 @@ def _require(stage, m, path, gates_path):
         errs.append("conservative projection must be a finite positive number (not bool/NaN/inf/<=0)")
     elif proj > B.stage_cap_seconds(m, stage):
         errs.append("conservative projection over the stage cap")
-    gate = GT.load_from(gates_path).get(stage, {}) if gates_path else GT.load().get(stage, {})
-    if not isinstance(gate, dict) or gate.get("readiness_review_id") != rid:
-        errs.append("the stage gate entry does not carry this readiness review_id")
+    allg = GT.load_from(gates_path) if gates_path else GT.load()
+    gate = allg.get(stage, {}) if isinstance(allg, dict) else {}
+    gate = gate if isinstance(gate, dict) else {}
+    # Order 003-R4: the gate entry repeats the full binding of the record (no cryptographic
+    # identity is claimed; both are checked-in, director-controlled files)
+    for gk, rv in (("readiness_review_id", rid), ("reviewed_head", head), ("code_sha256", rec.get("code_sha256")),
+                   ("manifest_sha256", rec.get("manifest_sha256")), ("authorized_by", rec.get("authorized_by"))):
+        if gate.get(gk) != rv or gate.get(gk) in (None, ""):
+            errs.append(f"stage gate {gk} does not match the readiness record")
     if errs:
         raise ReadinessRefused(f"{stage}: " + "; ".join(errs))
     return rec

@@ -166,14 +166,21 @@ class Readiness(unittest.TestCase):
         rec.update(over)
         return rec
 
-    def _write(self, d, rec, gate_rid=123, raw=None):
+    def _gate(self, **over):
+        from e001a import readiness as RD
+        g = {"open": False, "readiness_review_id": 123, "reviewed_head": "a" * 40, "code_sha256": RD.code_sha256(),
+             "manifest_sha256": MANIFEST["_sha256"], "authorized_by": self.URL.format(123)}
+        g.update(over)
+        return g
+
+    def _write(self, d, rec, gate_rid=123, raw=None, gate=None):
         import json
         p = os.path.join(d, "READINESS.json")
         with open(p, "w") as fh:
             fh.write(raw if raw is not None else json.dumps({"B_calibration": rec}))
         g = os.path.join(d, "GATES.json")
         with open(g, "w") as fh:
-            json.dump({"B_calibration": {"open": False, "readiness_review_id": gate_rid}}, fh)
+            json.dump({"B_calibration": gate if gate is not None else self._gate(readiness_review_id=gate_rid)}, fh)
         return p, g
 
     def test_valid_record_accepted_and_every_mismatch_refused(self):
@@ -202,6 +209,11 @@ class Readiness(unittest.TestCase):
             p, g = self._write(d, self._rec(), gate_rid=999)          # gate not tied to this review
             with self.assertRaises(RD.ReadinessRefused):
                 RD.require("B_calibration", MANIFEST, p, g)
+            for over in (dict(reviewed_head="b" * 40), dict(code_sha256="2" * 64), dict(manifest_sha256="3" * 64),
+                         dict(authorized_by=self.URL.format(999)), dict(reviewed_head=None), dict(code_sha256="")):
+                p, g = self._write(d, self._rec(), gate=self._gate(**over))      # Order 003-R4 gate binding
+                with self.assertRaises(RD.ReadinessRefused, msg=str(over)):
+                    RD.require("B_calibration", MANIFEST, p, g)
             for raw in ("[]", '{"B_calibration": 5}', '{"B_calibration": {"review_id": {}}}', "{", ""):
                 p, g = self._write(d, None, raw=raw)
                 with self.assertRaises(RD.ReadinessRefused, msg=raw):
@@ -342,3 +354,20 @@ class LedgerConcurrency(unittest.TestCase):
             self.assertEqual([pr.wait() for pr in procs], [0] * len(ids))
             led = B.Ledger(MANIFEST, p)
             self.assertEqual([led.entry(r)["cpu_external"] for r in ids], [float(i + 1) for i in range(len(ids))])
+
+
+class GateOpenSemantics(unittest.TestCase):
+    """Order 003-R4: explicit boolean open and a non-empty matching manifest hash."""
+
+    def test_gate_require_strict(self):
+        from e001a import gates
+        h = MANIFEST["_sha256"]
+        ok = {"B_calibration": {"open": True, "manifest_sha256": h}}
+        self.assertTrue(gates.require("B_calibration", h, gates=ok))
+        for bad in ({"open": "true", "manifest_sha256": h}, {"open": 1, "manifest_sha256": h},
+                    {"open": True}, {"open": True, "manifest_sha256": ""}, {"open": True, "manifest_sha256": None},
+                    {"open": True, "manifest_sha256": "0" * 64}, "open", None):
+            with self.assertRaises(gates.GateClosed, msg=str(bad)):
+                gates.require("B_calibration", h, gates={"B_calibration": bad})
+        with self.assertRaises(gates.GateClosed):
+            gates.require("B_calibration", h, gates=[])

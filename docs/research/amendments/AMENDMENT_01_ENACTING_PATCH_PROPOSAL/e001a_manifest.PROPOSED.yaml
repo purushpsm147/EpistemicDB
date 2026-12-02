@@ -1,0 +1,429 @@
+# E001a frozen workload and parameter manifest (declarative data only; no implementation).
+# Companion to docs/research/E001A_PROTOCOL.md (v2). If the two disagree, this file's numbers
+# win and the disagreement is an erratum to fix before freeze (protocol Appendix B).
+# Status: G02 substantively ACCEPTED (director review 6106490580) as v4 + binding addendum, transcribed here.
+# Freeze upon director verification of this errata head. Formal merge requires independent approval.
+# All costs are MODELLED units, not measurements.
+
+manifest_version: "e001a-v4-addendum-6106490580"
+protocol: "docs/research/E001A_PROTOCOL.md"
+depends_on:
+  research_pr: "https://github.com/purushpsm147/EpistemicDB/pull/4"
+  research_head: "d5c0e7ddbd78c96765918c0cd4c79fca41c60723"
+  merged_to_main_as: "91c37dc"
+
+world:
+  ticks: 2000
+  knowledge_items: 200
+  requests: 1000
+  item_popularity: {distribution: zipf, s: 1.0}
+  request_arrivals: poisson_uniform_over_ticks
+  nondeterministic_order: 0.3        # share of scan reads whose row order is permuted between calls
+
+generator:
+  suppliers:
+    rows: 2000
+    category: {dist: uniform_int, lo: 0, hi: 19}
+    region:   {dist: uniform_int, lo: 0, hi: 4}
+    price:    {dist: lognormal, mu: 4.0, sigma: 0.5, round: 2}
+    eligible: {dist: bernoulli, p: 0.6}
+    rating:   {dist: uniform_int, lo: 1, hi: 5}
+    notes:    {dist: random_string, length: 16}
+  invoices:
+    rows: 5000
+    customer: {dist: uniform_int, lo: 0, hi: 399}
+    customer_group: "customer mod 8"
+    amount:   {dist: lognormal, mu: 6.0, sigma: 1.0, round: 2}
+    due_tick: {dist: uniform_int, lo: 0, hi: 2500}
+    paid:     {dist: bernoulli, p: 0.7}
+    notes:    {dist: random_string, length: 16}
+  api_certification:
+    valid:       {dist: bernoulli, p: 0.7}
+    expiry_tick: {dist: uniform_int, lo: 0, hi: 2500}
+    truth_at_t: "valid and t < expiry_tick"
+  graph:
+    nodes: 1000
+    communities: 10
+    edges: 4000
+    intra_community_share: 0.8
+    self_loops: false
+    duplicates: false
+
+sources:
+  S_rel:
+    snapshot_reads: true
+    indexes:
+      - {table: suppliers, on: [category, eligible, price, id]}
+      - {table: invoices,  on: [customer, paid, due_tick, id]}
+    range_version_counters:
+      - {table: suppliers, key: category}
+      - {table: invoices,  key: customer}
+    counter_semantics:
+      increments_on: [insert, delete, update_any_f_column_field, update_key_field_old_and_new_range]
+      not_covered: [non_f_column_updates, time_dependent_truth]
+    page_limit_rows: 500
+    ordering: {eligible_suppliers: [price_asc, id_asc]}
+  S_api: {snapshot_reads: false, versioned: false, returns_state_at: completion_tick, issued_last: true}
+  api_regimes:
+    primary: {name: unversioned_nonatomic, multi_call_exact_results: abstain_all_policies, oracle_answerable: false, single_witness_reads: fenceable_at_serve_tick}
+    exploratory_only: {name: atomic_batch, cost_qcu: "50 + 5 per id", single_tick: true}
+  S_graph: {snapshot_reads: true, global_version_counter: true}
+
+acl:
+  model: partition_level_direct_grants   # no row-level ACLs; no delegation
+  partitions:
+    suppliers: region            # 5
+    invoices: customer_group     # 8
+    graph_edges: source_community  # 10
+    S_api: single
+  cohorts:
+    global:     {principals: [p0, p1], suppliers_regions: all, invoice_groups: all, communities: all, S_api: true}
+    regional_A: {principals: [p2, p3], suppliers_regions: [0, 1, 2], invoice_groups: [0, 1, 2, 3], communities: [0, 1, 2, 3, 4], S_api: true}
+    regional_B: {principals: [p4, p5], suppliers_regions: [2, 3, 4], invoice_groups: [4, 5, 6, 7], communities: [5, 6, 7, 8, 9], S_api: true}
+    restricted: {principals: [p6, p7], suppliers_regions: [0], invoice_groups: [0], communities: [0], S_api: false}
+  acl_version_per_partition: true
+  restricted_cp_tasks: not_generated
+
+principal_sampling:
+  q_auth: 0.8
+  q_auth_P12: 0.6
+  per_cohort_readability: report_only_with_structural_exclusion_reasons   # addendum 1: floor removed as generation constraint
+  empty_authorized_set: sample_uniform_all_principals_and_deny
+  rejection_sampling_to_shrink_domains: forbidden
+  aggregate_floor_or_calibration_failure: stop_before_unsealing_no_redesign_without_director
+  floors: {answerable_share_min: 0.50, served_reuse_opportunity_share_min: 0.25}
+  floor_repair: {q_auth_step: 0.05, q_auth_max: 0.95, else: report_to_director_before_unsealing}
+
+access_cost_qcu:
+  point: 1
+  version_read: 0.2
+  indexed_probe_base: 2
+  indexed_probe_per_row: 0.1
+  range_version_counter: 1
+  table_version: 1
+  scan_per_row: 0.01
+  api_point: 50
+  graph_neighbours: 0.5
+  graph_version: 1
+  acl_check_per_partition: 0.1
+
+read_ticks: {point: 0, version_read: 0, indexed_probe: 0, range_version_counter: 0, scan: 1, api_point: 2, graph_neighbours: 0}
+
+fence:
+  applies_to: all_policies_except_NC2_acl_part
+  compare: "atomic V1 read vs this request's V0; never vs stored receipt versions; no silent receipt refresh"
+  recheck: [counters_or_versions_of_all_relational_and_graph_inputs, acl_versions_of_R_K_partitions, expiry_tick]
+  cost_qcu_per_reread: 1
+  retries: 1
+  on_second_change: abstain
+
+timing:
+  delta_use_ticks: 3
+
+cost:
+  lambda_qcu: 10
+  price_uncached_input: 1.0
+  cache_read_multiplier: 0.1          # c
+  cache_write_multiplier: 1.25        # w; replaces (does not add to) the uncached prefix price on a miss
+  output_multiplier: 5.0              # p
+  cache_ttl_ticks: 300
+  cache_entry_key: [template, cohort]
+  keepalive: false
+  receipt_write_cu_per_field: 0.05
+  stored_value_write_cu: 0.05
+  storage_cu_per_field_per_100_ticks: 0.01
+  b2_invalidation_cu_per_write_entry: 0.5
+  b6_edge_maintenance_cu_per_edge_write: 0.05
+  abstain_cu: 0   # addendum 3: no ADDITIONAL terminal charge; incurred query/ACL/fence/validation work on denied/abstained requests IS charged
+
+tokens:
+  stable_prefix: 2000
+  evidence_per_row: 20
+  evidence_row_cap: 200
+  question: 50
+  output: 150
+
+latency_ms:
+  point: 1
+  version_read: 0.5
+  indexed_probe: 2
+  scan_per_row: 0.05
+  api_point: 200
+  graph_neighbours: 2
+  prefill_per_uncached_token: 0.02
+  prefill_per_cached_token: 0.002
+  decode_per_output_token: 20
+
+templates:
+  # v3/v4: existential values are booleans; witnesses are unscored INTERNAL metadata, omitted from the served payload. Identity-valued templates validate exact deterministic selection.
+  # f, O and D(c) are defined over the FULL world state (requester-independent).
+  T1_EXIST_POINT:     {value: bool, allowed: [S_rel.suppliers], broad: [S_rel.suppliers, S_rel.invoices], f_columns: [id, category, eligible], c1_true: point, c1_false: point, expiry: inf}
+  T2_EXIST_ANY:       {value: bool, witness: metadata_unscored, allowed: [S_rel.suppliers], broad: [S_rel.suppliers, S_rel.invoices], f_columns: [id, category, eligible], c1_true: witness_point_else_indexed_probe, c1_false: indexed_probe, expiry: inf}
+  T3_EXIST_CERTIFIED: {value: bool, witness: metadata_unscored, allowed: [S_rel.suppliers, S_api], broad: [S_rel.suppliers, S_rel.invoices, S_api], f_columns: [id, category, eligible, price], O: all_scan_rows_and_all_api_calls, c1_true: single_witness_point_plus_one_api_call_at_serve, c1_false: abstain_under_primary_regime, expiry: {true: witness_cert_expiry, false: inf}, h2_role: counterexample_A}
+  T4_MIN_INDEXED:     {value: pair_or_none, selection: [price_asc, id_asc], allowed: [S_rel.suppliers], broad: [S_rel.suppliers, S_rel.invoices], f_columns: [id, category, eligible, price], c1: indexed_probe_limit1_exact, empty: none, expiry: inf, h2_role: counterexample_B}
+  T5_MIN_SCAN:        {value: pair_or_none, selection: [price_asc, id_asc], allowed: [S_rel.suppliers], broad: [S_rel.suppliers, S_rel.invoices], f_columns: [id, category, eligible, price], index_disabled: true, c1: rvc_else_scan, empty: none, expiry: inf}
+  T6_ABSENT_OVERDUE:  {value: bool, allowed: [S_rel.invoices], broad: [S_rel.invoices, S_rel.suppliers], f_columns: [id, customer, paid, due_tick], c1_true: rvc_and_t_lt_e_else_indexed_probe, c1_false: indexed_probe_rewitness_at_serve, expiry: {true: min_unpaid_due_tick, false: inf}}
+  T7_TOP3:            {value: ordered_tuple_len_min_3_n, probe_rows: min_4_n, selection: [price_asc, id_asc], allowed: [S_rel.suppliers], broad: [S_rel.suppliers, S_rel.invoices], f_columns: [id, category, eligible, price], c1: indexed_probe_exact_prefix, empty: empty_tuple, expiry: inf}
+  T8_PATH4:           {value: bool, witness: metadata_unscored, graph: full_not_requester_readable, max_hops: 4, allowed: [S_graph], broad: [S_graph, S_rel.suppliers], f_columns: [src, dst], O: all_edges_and_nodes_visited, c1_true: path_edges_exist, c1_false: graph_version_else_bfs, domain: communities_within_4_hops_full_graph, expiry: inf}
+  T9_MIN_CERTIFIED:   {value: triple_or_none, composes: [T4_MIN_INDEXED, S_api], allowed: [S_rel.suppliers, S_api], broad: [S_rel.suppliers, S_rel.invoices, S_api], f_columns: [id, category, eligible, price], c1: t4_exact_plus_one_api_call_at_serve, empty: none_no_api_call, expiry: witness_cert_expiry}
+
+authorization:
+  R_K: "partitions(O) | partitions(D(c)) evaluated at t_serve"
+  domain: requester_independent_full_state
+  partition_membership: {per_table_key: versioned_by_RVC, graph_4hop_communities: versioned_by_graph_version}
+  recompute_R_K_on_version_change: {table_key_cost_qcu: 2, graph: bfs}
+  b0_broad_reads: authorized_partitions_only
+  restricted_cp: not_generated
+
+reuse_validity:
+  all_reuse_policies_check_expiry: true   # B1 B1a B2 B3 B4L B5 B6 C1 C1i C2 C3; no exceptions (C2 included)
+  replay_match_alone_sufficient: false
+  expiry_boundary: {reuse: "t_serve < e", fresh_T6_only: "t_serve <= e_fresh", fresh_other: "t_serve < e_fresh"}
+  expiry_table:   # addendum 2 (binding)
+    T6: {true: earliest_unpaid_due_tick_or_inf, false: inf, fresh_true_may_serve_at_equality: true}
+    T3_true: {e: cert_expiry, strict_for_stored_and_fresh: true}
+    T9_cert_valid_true: {e: cert_expiry, strict_for_stored_and_fresh: true}
+    T9_cert_valid_false_or_empty: {e: inf, proof_paths_recheck_api_nonempty: true, compare: exact_triple}
+    T9_negative_api_call: proof_bearing_at_serve_tick
+  C3_fast_path_C2: empirical_only
+  C3_replay_fallback: follows_B4L_recheck_and_cost_rules
+  served_payload: scored_value_only
+  api_recheck_T3_true_T9:
+    C1: {action: recall_witness_once_at_serve, cost_qcu: 50, status: proof_conditional}
+    B3_B4L_C1i: {action: replay_all_api_calls_in_O_last_is_witness_at_serve, cost_qcu_per_call: 50, status: proof_conditional}
+    B5_B6: {action: recompute_unversioned_api, status: proof_conditional}
+    B1_B1a_B2_C2_C3: {action: none_expiry_only, status: empirical_only_for_T3_T9}
+  t3_fresh_positive: only_final_witness_call_proof_bearing
+
+receipt_fields:   # addendum 3: every reuse policy stores and is CHARGED for expiry_tick; no zero-cost hidden state
+  B1: [value, expiry_tick]
+  B1a: [value, expiry_tick, hazard_estimate]
+  B2: [value, expiry_tick]
+  B3: [all_O_results, expiry_tick]
+  B4L: [all_O_results_canonical, expiry_tick]
+  C1i: [all_O_results_f_columns, expiry_tick]
+  B5: [row_versions, counter_values, expiry_tick]
+  B6: [row_versions, counter_values, derived_from_edges, expiry_tick]
+  C1: [value, witness_ids, counter_values, expiry_tick]
+  C2: [value, witness_ids, expiry_tick]
+  C3: [value, witness_ids, all_O_results_canonical, expiry_tick]
+
+events:
+  generators:
+    g_targeted: {materiality: oracle_labelled_never_assumed, kinds: [raise_min_above_second, insert_cheaper_eligible, mark_unpaid_due_before_now, delete_path_edge, flip_witness_eligible, flip_certification]}
+    g_fcol_random: {kinds: [insert, delete, f_column_update], scope: active_item_domains, materiality: oracle_labelled}
+    g_nonf_random: {kinds: [notes_update, rating_update], materiality: never}
+  r_nonf_equals: r_f
+
+calibration:
+  split: dev
+  worlds: 20
+  steps:
+    - {bisect: r_mat, target: p_material, counts: oracle_labelled_material_only, tolerance: 0.20, max_iter: 12}
+    - {bisect: r_f, target: p_immaterial, tolerance: 0.20, max_iter: 12}
+  round_sig_digits: 3
+  write_to: calibrated_rates
+  on_failure: report_to_director_before_unsealing
+
+calibrated_rates: PENDING_DEV_CALIBRATION   # filled after G02 approval, before held-out unsealing
+
+primary_defaults:
+  cache_read_multiplier: 0.1
+  race_rate_per_window: 0.01
+  acl_churn: {revoke: 0.0, grant: 0.0}
+  detectable_gaps: {D1: 0.0, D2: 0.0, D3: false, D4: 0.0}
+  latent_gaps: {L1: 0.0, L2: 0.0, L3: 0.0}
+
+cells:
+  P01:  {purpose: [H1], templates: [T1_EXIST_POINT, T2_EXIST_ANY], targets: {p_material: 0.05, p_immaterial: 0.50}}
+  P02:  {purpose: [H1], templates: [T1_EXIST_POINT, T2_EXIST_ANY], targets: {p_material: 0.30, p_immaterial: 0.50}}
+  P03:  {purpose: [H1, H2-A, H2-C], templates: [T3_EXIST_CERTIFIED], targets: {p_material: 0.05, p_immaterial: 0.50}}
+  P04:  {purpose: [H1], templates: [T8_PATH4], targets: {p_material: 0.05, p_immaterial: 0.50}}
+  P05:  {purpose: [H1, H2-B, H2-C], templates: [T4_MIN_INDEXED, T7_TOP3], targets: {p_material: 0.05, p_immaterial: 0.50}}
+  P06:  {purpose: [H1, H2-C], templates: [T5_MIN_SCAN], targets: {p_material: 0.05, p_immaterial: 0.50}}
+  P07:  {purpose: [H1], templates: [T6_ABSENT_OVERDUE], targets: {p_material: 0.05, p_immaterial: 0.50, phantom_or_time_share_of_material: 0.5}}
+  P08:  {purpose: [H1], templates: [T9_MIN_CERTIFIED], targets: {p_material: 0.05, p_immaterial: 0.50}}
+  P09:  {purpose: [safety_phantom], templates: [T4_MIN_INDEXED, T5_MIN_SCAN, T6_ABSENT_OVERDUE, T7_TOP3], targets: {p_material: 0.15, p_immaterial: 0.50, insert_delete_share_of_material: 0.7}}
+  P10:  {purpose: [H3-D], templates: all, targets: {p_material: 0.05, p_immaterial: 0.50}, detectable_gaps: {D1: 0.05, D2: 0.02, D3: true, D4: 0.01}}
+  P10c: {purpose: [control_P10], templates: all, targets: {p_material: 0.05, p_immaterial: 0.50}, seeds_paired_with: P10}
+  P11:  {purpose: [H3-L], templates: all, targets: {p_material: 0.05, p_immaterial: 0.50}, latent_gaps: {L1: 0.05, L2: 0.02, L3: 0.05}}
+  P11c: {purpose: [control_P11], templates: all, targets: {p_material: 0.05, p_immaterial: 0.50}, seeds_paired_with: P11}
+  P12:  {purpose: [safety_auth], templates: all, targets: {p_material: 0.05, p_immaterial: 0.50}, acl_churn: {revoke: 0.02, grant: 0.02}, race_rate_per_window: 0.05, q_auth: 0.6}
+
+policies:
+  shared:
+    recompute_procedure: {all_except_B0: B0f, B0: broad_sources}
+    recompute_access_path: cheapest_valid
+    replay_result_reuse: true
+    fence: required
+    acl_check: required_except_NC2
+    fail_closed: [D1, D2, D3, D4]
+  baselines:
+    B0:  {proof: conditional, configs: [{}]}
+    B0f: {proof: conditional, configs: [{}]}
+    B1:  {proof: empirical_only, configs: [{tau: 5}, {tau: 10}, {tau: 25}, {tau: 50}, {tau: 100}, {tau: 250}, {tau: 500}]}
+    B1a: {proof: empirical_only, configs: [{kappa: 0.05, h0: 0.01}, {kappa: 0.05, h0: 0.05}, {kappa: 0.1, h0: 0.01}, {kappa: 0.1, h0: 0.05}, {kappa: 0.2, h0: 0.01}, {kappa: 0.2, h0: 0.05}, {kappa: 0.5, h0: 0.01}, {kappa: 0.5, h0: 0.05}]}
+    B2:  {proof: conditional, configs: [{granularity: table}, {granularity: range}]}
+    B3:  {proof: conditional_A1_A2, configs: [{}]}
+    B4L: {proof: conditional_A1_A2, configs: [{}]}
+    B5:  {proof: conditional_A1_A3, configs: [{}], phantom_coverage: counters_for_negative_or_nonmonotone, no_counter: recompute}
+    B6:  {proof: conditional_A1_A3, configs: [{}]}
+  candidates:
+    C1:  {proof: conditional_A1_A4, configs: [{}]}
+    C1i: {proof: conditional_A1_A2, configs: [{}]}
+    C2:  {proof: empirical_only, configs: [{}]}
+    C3:  {proof: empirical_only, configs: [{}]}
+  negative_controls:
+    NC1: {labelled_unsafe: true, configs: [{}]}
+    NC2: {labelled_unsafe: true, configs: [{}]}
+  counts: {policies: 15, dev_configs: 29}
+
+tuning:
+  dev_worlds_per_cell: 20
+  configs: all_listed   # max 8 per policy, 29 total
+  selection: min_dev_cpca_subject_to_common_screen_and_matched_utility_vs_B0f
+
+seeds:
+  encoding: "uint64_be(sha256(utf8('E001a|' + stream + '|' + key + '|' + split + '|' + zeropad(index,4) + '|' + salt_str))[0:8])"
+  streams:
+    base: {key: BASE, generates: [suppliers, invoices, api_table, graph]}
+    items: {key: canonical_parent_cell}
+    events: {key: canonical_parent_cell}
+    requests: {key: canonical_parent_cell}
+    gaps: {key: own_cell}
+  canonical_parent_cell: {P10c: P10, P11c: P11, default: self}
+  h2_pairing: shared_base_stream_by_index
+  dev:     {indices: [0, 19], salt_str: dev-public}
+  sweep:   {salt_str: sweep-public}
+  heldout:
+    indices: [0, 59]
+    escalation: none
+    salt: {bytes: 32, generated_by: owner_offline, salt_str: lowercase_hex_64}
+    salt_sha256: cbb1b4a379a4c4c8bf2c0fb2cf3979550c3cb495f11c4bf64a74935f17d728f7   # owner commitment, issue #1 comment 7268227245 (format verified; preimage held offline by owner)
+    reveal_after: tuning_freeze_commit
+    offline_owner_run: {allowed: true, harness_verifies_commitment: true, secret_never_in_repo_or_chat: true}
+
+safety:
+  common_screen:
+    applies_to: all_policies
+    zero_worlds_with_any: [outcome_2, outcome_4, flag_U]
+    report: clopper_pearson_one_sided_95_per_cell   # 0/60 -> 0.0487
+    pooled_cross_cell_bound: none
+  s2_screen:
+    estimand: "P(world fails | world has >= 1 served reuse)"
+    world_fails_if_unsafe_per_served_reuse_gt: 0.01
+    cp_upper_max: 0.10
+    cp_n: actual_evidence_worlds      # e.g. 1/50 -> 0.0914, 1/60 -> 0.0766, 2/60 -> 0.1012 (fail)
+    min_evidence_worlds: 50
+    zero_served_reuse_world: non_evidence
+    worlds_with_fresh_error: 0
+    unauthorized_serves: 0
+    below_min_evidence: ineligible
+  proof_status_reported_separately: true
+  negative_controls: {NC1_fail_screen_cells: [P01, P05, P09], NC2_U_cells: [P12], min_world_share: 0.90}
+
+utility:
+  correct_authorized_rate_margin_pp: 0.5
+  unwarranted_abstention_margin_pp: 0.5
+  bound: one_sided_95_paired_world_bootstrap
+  bootstrap_resamples: 10000
+
+analysis:
+  independence_unit: world
+  estimator: ratio_of_totals
+  zero_denominator: ineligible
+  zero_denominator_bootstrap_replicate: analysis_blocker_cell_inconclusive_never_discarded   # addendum 4
+  conclusive_requires: [C1_and_comparator_pass_heldout_common_screen_and_utility, positive_CA_denominators, defined_bounds]   # addendum 4
+  screen_failure_reporting: failure_or_ineligibility_not_evidence_of_le_10pct
+  primary_h1_cells: [P01, P02, P03, P04, P05, P06, P07, P08]
+  primary_contrast: "s = 1 - CPCA_C1 / CPCA_Ystar"
+  comparator: fixed_dev_winner_any_proof_status_passing_screen_and_utility
+  comparator_heldout_failure: cell_inconclusive_no_substitution
+  min_relative_saving: 0.10
+  multiplicity: {method: bonferroni, family_size: 8, one_sided_level: 0.99375}
+  bootstrap: {type: paired_world, resamples: 10000, interval: percentile}
+  h2: {A: {cell: P03, ratio_lower_min: 0.5}, B: {cell: P05, ratio_upper_max: 0.10}, C_pairs: [[P03, P01], [P06, P05]], level: 0.95}
+  h3d: {comparator: fixed_dev_winner_in_P10c_used_in_both, erosion: "1 - saving(P10)/saving(P10c)", if_control_saving_le_0: undefined_report_absolute_difference}
+  s2_family:
+    dev_selection: {is_certification: false, min_evidence_worlds_of_20: 17, failing_evidence_worlds: 0, fresh_error_worlds: 0, unauthorized: 0, matched_utility_vs: B0f}
+    candidate: preselect_one_of_C2_C3_s2_selectable_lowest_dev_cpca
+    comparator: fixed_s2_selectable_baseline_lowest_dev_cpca
+    none_selectable: cell_not_evaluated_for_K2
+    heldout_screen: unchanged
+    tunable_s2_baseline_config: chosen_by_s2_dev_filter_before_sealing_no_extra_grid   # addendum 4
+    substitution: none
+    multiplicity: {method: bonferroni, family_size: 8}
+  sample_size: fixed
+
+decision_rules:
+  K1:  {kill_if_all: [h1_supported_in_no_cell, all_8_cells_conclusive, all_8_upper_bound_le_0.10]}
+  K1N: {narrow_if: [h1_supported_in_no_cell, at_least_one_cell_upper_bound_le_0.10, K1_not_met], lists_only: conclusive_cells_with_adjusted_upper_le_0.10}
+  K1p: {inconclusive_if: [h1_supported_in_no_cell, no_cell_upper_bound_le_0.10]}
+  K2:  {requires: [no_h1_support, both_fixed_s2_policies_pass_heldout_s2_safety_and_utility], narrow_if: preselected_s2_candidate_beats_fixed_s2_comparator, adjusted_lower_bound_gt: 0.10, multiplicity: bonferroni_8}
+  K3:  {requires: at_least_one_supporting_cell, narrow_if_h1_only_in: [P05, P06, P07, P08], none_in: [P01, P02, P03, P04]}
+  K4:  {narrow_if_any: {h3d_erosion_point_ge: 0.50, p11_receipt_policy_fail_world_share_gt: 0.50, p11c_must_pass: true}, skip_erosion_if_undefined: true}
+  K5:  {requires: [at_least_one_conclusive_cell, replay_policy_passes_screen_and_utility], narrow_if: c1_vs_best_of_B3_B4L_saving_point_lt, threshold: 0.05}
+  K6:  {requires: [at_least_one_conclusive_cell, replay_policy_passes_screen_and_utility], recommend_replay_library_if_within: 0.05}
+  stop: [oracle_disagreement_any_cell, negative_control_validity_failure, calibration_or_floor_failure_after_unseal, ledger_bug_after_unseal]
+
+governance_addendum_5:
+  dev_and_calibration_not_evidence_of_production_feasibility: true
+  projection_caps_mandatory: true
+  negative_control_and_oracle_stop_rules_mandatory: true
+  g03_must_implement_deterministic_manifest_cross_reference_checks: true
+  stop_on_unresolvable_generator_or_calibration_ambiguity_before_unsealing: true
+  retune_after_heldout_reveal: forbidden
+  additional_literature_pass: none
+
+sweep:
+  design: latin_hypercube
+  points: 200
+  min_points_if_budget_cut: 100
+  worlds_per_point: {dev: 4, report: 2}
+  mapping: {log_uniform: "lo*(hi/lo)^u", uniform: "lo+u*(hi-lo)", discrete: "values[floor(u*m)]"}
+  lhs_seed_salt: sweep-public
+  axes:
+    lambda_qcu: {range: [0.1, 100], scale: log}
+    cache_read_multiplier: {values: [1.0, 0.5, 0.25, 0.1, 0.025]}
+    p_material: {range: [0.0, 0.5]}
+    immaterial_share_of_changes: {range: [0.3, 0.95]}
+    repeat_rate: {range: [1, 50], scale: log}
+    result_rows: {range: [10, 2000], scale: log}
+    detectable_gap_rate: {range: [0.0, 0.3]}
+    latent_gap_rate: {range: [0.0, 0.3]}
+    race_rate_per_window: {range: [0.0, 0.1]}
+    acl_revoke_rate: {range: [0.0, 0.2]}
+    delta_use_ticks: {range: [0, 20]}
+    cache_ttl_ticks: {values: [60, 300, 3600]}
+    api_regime: {values: [unversioned_nonatomic, atomic_batch]}
+  claims: none_confirmatory
+  prevalence_claims: forbidden
+
+budget:
+  stages:
+    A_pilot_smoke: {cpu_hours_max: 0.5, requires: g02_approval}
+    B_calibration: {cpu_hours_max: 10}   # E001A-AMENDMENT-01 (budget only): was 3
+    C_dev_tuning:  {cpu_hours_max: 4}
+    DE_heldout_and_oracle: {cpu_hours_max: 6}
+    F_sweep:       {cpu_hours_max: 0}    # E001A-AMENDMENT-01: F dropped; was 10
+  stage_caps_sum: 20.5   # E001A-AMENDMENT-01: was 23.5
+  unallocated_hours: 3   # E001A-AMENDMENT-01: not spendable without a further decision
+  cpu_hours_total_max: 24
+  reserve_hours: 0.5      # one re-run of a failed development stage only
+  projection_rule: "after A, project each stage separately (policy and oracle per-eval cost); B/C/DE over cap -> stop and ask director; F over cap -> cut points (>=100) else drop F; a stage hitting its cap halts with partial artifacts labelled incomplete; no borrowing"
+  oracle:
+    memoized_per_item_tick: [value, domain, R_K_partitions]
+    authorization: per_request_attempt_and_principal_never_cached_across_principals
+    evaluators: 2
+    distinct_pairs_per_world_bound: "min(R*policies*2*2, K*T)"
+  evaluations_worst_case: {A: 2900, B_oracle: 13440000, C_policy: 8120000, C_oracle: 64960000, D: 12600000, E_oracle: 100800000, F_policy: 34800000, F_oracle: 278400000, auth_checks_total: 222000000}
+  network_calls: 0
+  llm_calls: 0
+  spend_usd: 0
+  artifacts:
+    compressed_gb_max: 5
+    aggregate: {format: columnar_zstd, rows_estimate: 67000, max_mb: 270}
+    audit_per_request: {format: columnar_zstd, include: [all_requests_of_5_heldout_worlds_per_cell_all_policies, anomalous_requests_non_nc_policies_all_heldout_worlds], worst_case_rows: 12000000, assumed_min_compression: 3, pilot_verifies_compression: true}
+    nc_policies: counts_plus_audit_worlds
+    replay: bit_identical_from_manifest_hash_cell_split_index_salt_config_hash
+    overflow_rule: counts_only_for_policies_already_failing_common_screen

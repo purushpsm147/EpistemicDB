@@ -1,10 +1,12 @@
-# E001A-AMENDMENT-01: budget-only redistribution (DRAFT; OWNER-APPROVED; NOT ENACTED)
+# E001A-AMENDMENT-01: budget-only redistribution (OWNER-APPROVED; DIRECTOR-APPROVED IN SUBSTANCE; NOT ENACTED)
 
 **Status:** draft proposal, prepared under Director Order 003-R3 ([review 6143199344](https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6143199344)).
 
 **Owner approval recorded:** [PR #8 comment 7331769835](https://github.com/purushpsm147/EpistemicDB/pull/8#issuecomment-7331769835) (2026-12-02). It is the owner's explicit approval of exactly this redistribution, relayed by the director.
 
-**Still required:** independent director verification of this amendment and of B readiness, then an explicit execution order. **Nothing here is active.**
+**Director verification:** [review 6144518290](https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6144518290) substantively approved the redistribution and its exact four-field scope (Order 003-R4).
+
+**Still required:** the director's separate authorization of the actual migration, after verifying the ledger synchronization and the enacting patch (`AMENDMENT_01_ENACTING_PATCH_PROPOSAL/`). After that, B readiness and an explicit execution order are needed. **Nothing here is active.**
 - The active manifest `docs/research/e001a_manifest.yaml` (SHA-256 `3cb015cbf088f32402f9113debf55b168c7e9739a8890d51cf6a642f87d65549`) and its caps remain binding.
 - Enactment requires, in order: (1) **owner approval** of the redistribution; (2) formal **director verification** of this amendment; (3) a separate, explicit stage authorization.
 - This amendment authorizes no execution.
@@ -67,11 +69,12 @@ The 5 GB artifact cap, $0 spend, zero network calls and zero LLM calls are all u
 
 ## Proposed ledger migration (`harness/e001a/amendment.py:migrate_ledger`; tested on synthetic copies only)
 
-1. Refuse unless both an exact owner-approval reference and an exact director-verification reference (GitHub URLs in this repository) are supplied. The owner reference will be `https://github.com/purushpsm147/EpistemicDB/pull/8#issuecomment-7331769835` (`amendment.OWNER_APPROVAL_01`). The director-verification reference does not exist yet.
+1. Refuse unless the references are **exactly** `OWNER_APPROVAL_01` (`…/pull/8#issuecomment-7331769835`) and `DIRECTOR_VERIFICATION_01` (`…/pull/8#pullrequestreview-6144518290`), and the manifests are **exactly** the bound old and new SHA-256.
+1a. Under the lock, refuse if any ledger entry lacks its external charge, so that a watchdog cannot reconcile against the old hash after the rebind.
 2. Refuse unless `budget_only_diff(old, new)` holds, and the arithmetic above holds.
 3. Under the exclusive ledger lock, re-read the repository ledger (bound to the old SHA-256).
 4. Refuse if any stage's charged CPU exceeds its amended cap, or if the total exceeds the spendable total. Current charges: A = 193.521090 CPU-s, everything else 0.
-5. Carry every prior entry over **byte-identically**: original Stage A run, profiling charges, external values.
+5. Carry every prior entry over with **identical serialized values** (compared as canonical JSON, not raw file bytes): the original Stage A run, profiling charges and external values. Every other ledger field is preserved.
 6. Append `manifest_history` with the old and new SHA-256, the amendment ID, both approval references, the total charged CPU and the entry count. Then rebind `manifest_sha256` to the new hash.
 7. Never create a fresh ledger, reset, or rebind twice. After migration the old manifest no longer opens the ledger.
 

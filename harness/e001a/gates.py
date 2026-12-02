@@ -25,10 +25,16 @@ def load():
         return json.load(fh)
 
 
-def require(stage, manifest_sha256):
-    g = load().get(stage, {"open": False})
-    if not g.get("open"):
+def require(stage, manifest_sha256, gates=None):
+    """Open only if the entry is a dict with `open` exactly the boolean True and a NON-EMPTY
+    `manifest_sha256` equal to the executing manifest (Order 003-R4). Fail closed otherwise."""
+    allg = load() if gates is None else gates
+    g = allg.get(stage) if isinstance(allg, dict) else None
+    if not isinstance(g, dict) or g.get("open") is not True:
         raise GateClosed(f"stage {stage} is closed (see {GATES_PATH}); director authorization required")
-    if g.get("manifest_sha256") and g["manifest_sha256"] != manifest_sha256:
+    mh = g.get("manifest_sha256")
+    if not isinstance(mh, str) or not mh:
+        raise GateClosed(f"stage {stage} is open but carries no manifest hash (fail closed)")
+    if mh != manifest_sha256:
         raise GateClosed(f"stage {stage} was opened for a different manifest hash")
     return g

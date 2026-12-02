@@ -10,8 +10,8 @@ import unittest
 from util import MANIFEST, tl
 from e001a import amendment as AM, budget as B, manifest as M
 
-OWNER = "https://github.com/purushpsm147/EpistemicDB/issues/1#issuecomment-1"
-DIRECTOR = "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-2"
+OWNER = AM.OWNER_APPROVAL_01
+DIRECTOR = AM.DIRECTOR_VERIFICATION_01
 
 
 def proposed(d):
@@ -94,6 +94,7 @@ class Amendment01(unittest.TestCase):
             led = B.Ledger(MANIFEST, p)
             led.record("f1", "F_sweep", 1.0, 0)                                    # synthetic F charge; F cap -> 0
             led.save()
+            B.Ledger(MANIFEST, p).charge_external("f1", 1.0)                      # reconciled, so the cap rule is tested
             with self.assertRaises(AM.AmendmentRefused):
                 AM.migrate_ledger(p, MANIFEST, new, OWNER, DIRECTOR)
 
@@ -212,6 +213,58 @@ class LazyAttribution(unittest.TestCase):
         self._assert_equivalent(lazy, eager)
 
 
+class MigrationAuthority(unittest.TestCase):
+    """Order 003-R4: exact references, exact hashes, reconciliation, field preservation."""
+
+    def test_wrong_same_repo_references_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            new, _ = proposed(d)
+            lp = os.path.join(d, "l.json")
+            shutil.copy(B.LEDGER_PATH, lp)
+            for o, r in (("https://github.com/purushpsm147/EpistemicDB/issues/1#issuecomment-1", DIRECTOR),
+                         (OWNER, "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-2"),
+                         (OWNER, "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6143199344"),
+                         (DIRECTOR, OWNER)):
+                with self.assertRaises(AM.AmendmentRefused, msg=(o, r)):
+                    AM.migrate_ledger(lp, MANIFEST, new, o, r)
+
+    def test_wrong_manifest_hash_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            new, p = proposed(d)
+            with open(p, "a") as fh:
+                fh.write("\n# trailing comment changes the hash only\n")
+            new2 = M.load(p)
+            lp = os.path.join(d, "l.json")
+            shutil.copy(B.LEDGER_PATH, lp)
+            with self.assertRaises(AM.AmendmentRefused):
+                AM.migrate_ledger(lp, MANIFEST, new2, OWNER, DIRECTOR)
+
+    def test_pending_external_charge_refused_under_lock(self):
+        with tempfile.TemporaryDirectory() as d:
+            new, _ = proposed(d)
+            lp = os.path.join(d, "l.json")
+            shutil.copy(B.LEDGER_PATH, lp)
+            B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=lp, run_id="pending").close()
+            with self.assertRaises(AM.AmendmentRefused):
+                AM.migrate_ledger(lp, MANIFEST, new, OWNER, DIRECTOR)
+            self.assertEqual(json.load(open(lp))["manifest_sha256"], MANIFEST["_sha256"])     # not rebound
+            B.Ledger(MANIFEST, lp).charge_external("pending", 0.5)
+            AM.migrate_ledger(lp, MANIFEST, new, OWNER, DIRECTOR)
+
+    def test_all_other_ledger_fields_preserved(self):
+        with tempfile.TemporaryDirectory() as d:
+            new, _ = proposed(d)
+            lp = os.path.join(d, "l.json")
+            shutil.copy(B.LEDGER_PATH, lp)
+            before = json.load(open(lp))
+            AM.migrate_ledger(lp, MANIFEST, new, OWNER, DIRECTOR)
+            after = json.load(open(lp))
+            strip = lambda x: {k: v for k, v in x.items() if k not in ("manifest_sha256", "manifest_history")}
+            self.assertEqual(strip(after), strip(before))
+            self.assertEqual(after["manifest_sha256"], AM.NEW_SHA256_01)
+            self.assertEqual(len(after["manifest_history"]), 1)
+
+
 class OwnerApprovalReference(unittest.TestCase):
     def test_owner_approval_reference_accepted_and_still_needs_director(self):
         self.assertTrue(AM.REVIEW_RE.match(AM.OWNER_APPROVAL_01))
@@ -221,3 +274,45 @@ class OwnerApprovalReference(unittest.TestCase):
             shutil.copy(B.LEDGER_PATH, lp)
             with self.assertRaises(AM.AmendmentRefused):
                 AM.migrate_ledger(lp, MANIFEST, new, AM.OWNER_APPROVAL_01, None)     # director verification missing
+
+
+class Trajectory(unittest.TestCase):
+    def test_trajectory_advisory_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            led = B.Ledger(MANIFEST, p)
+            for i in range(3):
+                led.record(f"b{i}", "B_calibration", 2000.0, 0)
+            led.save()
+            t = B.trajectory(B.Ledger(MANIFEST, p), "B_calibration", 14, 36000.0, AM.PLANNING_TARGET_B_S_01,
+                             current_complete=False)
+            self.assertEqual((t["cells_done"], t["used_s"], t["mean_per_cell_s"]), (3, 6000.0, 2000.0))
+            self.assertEqual(t["projected_total_s"], 28000.0)
+            self.assertTrue(t["advisory_over_planning_target"])          # 28,000 > 25,200 (7 h): advisory
+            self.assertFalse(t["projected_over_hard_cap"])
+            self.assertIn("not a stop criterion", t["note"])
+
+    def test_planning_target_only_under_enacted_manifest(self):
+        self.assertIsNone(AM.planning_target(MANIFEST, "B_calibration"))   # active manifest: not enacted
+        with tempfile.TemporaryDirectory() as d:
+            new, _ = proposed(d)
+            self.assertEqual(AM.planning_target(new, "B_calibration"), 25200.0)
+            self.assertIsNone(AM.planning_target(new, "C_dev_tuning"))
+
+
+class EnactingPatch(unittest.TestCase):
+    def test_proposal_artifacts_reproducible_and_inactive(self):
+        repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        committed = os.path.join(repo, "docs/research/amendments/AMENDMENT_01_ENACTING_PATCH_PROPOSAL")
+        with tempfile.TemporaryDirectory() as d:
+            info = AM.build_enacting_patch(repo, d)
+            self.assertEqual(info["proposed_manifest_sha256"], AM.NEW_SHA256_01)
+            for name in ("manifest.diff", "E001A_PROTOCOL.diff", "e001a_manifest.PROPOSED.yaml",
+                         "BUDGET_LEDGER.migrated.PROPOSED.json"):
+                with open(os.path.join(d, name)) as a, open(os.path.join(committed, name)) as b:
+                    self.assertEqual(a.read(), b.read(), name)
+        diff = open(os.path.join(committed, "manifest.diff")).read()
+        changed = [l for l in diff.splitlines() if l.startswith(("+", "-")) and not l.startswith(("+++", "---"))]
+        self.assertEqual(len([l for l in changed if l.startswith("-")]), 3)
+        self.assertEqual(len([l for l in changed if l.startswith("+")]), 4)
+        self.assertEqual(json.load(open(B.LEDGER_PATH))["manifest_sha256"], AM.OLD_SHA256_01)   # active ledger not rebound

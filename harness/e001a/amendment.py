@@ -11,8 +11,15 @@ changes the active manifest or the repository ledger by itself.
 * `migrate_ledger` performs the proposed ledger transition, ONLY with explicit owner
   approval and director verification references, under the ledger lock: it checks the old
   hash, the budget-only diff, the arithmetic and that every stage's charged CPU fits its
-  new cap; prior entries are carried over byte-identically; old/new hashes are recorded in
-  `manifest_history`. No fresh ledger, no reset, no hidden rebind."""
+  new cap; prior entries are carried over with identical serialized values (compared as
+  canonical JSON, not raw file bytes); old/new hashes are recorded in `manifest_history`.
+  No fresh ledger, no reset, no hidden rebind.
+
+Order 003-R4 (review 6144518290): migration requires EXACTLY the owner approval
+(OWNER_APPROVAL_01) and EXACTLY the director's verification of this amendment
+(DIRECTOR_VERIFICATION_01), EXACTLY the old and new manifest SHA-256 (OLD_SHA256_01,
+NEW_SHA256_01), and no unreconciled ledger entry (checked under the lock, so a watchdog
+cannot reconcile a run against the old hash after the rebind)."""
 import copy
 import json
 import re
@@ -108,18 +115,35 @@ def budget_only_diff(old_m, new_m, amendment=AMENDMENT_01):
 
 REVIEW_RE = re.compile(r"^https://github\.com/purushpsm147/EpistemicDB/(pull/\d+#pullrequestreview-\d+|(issues|pull)/\d+#issuecomment-\d+)$")
 OWNER_APPROVAL_01 = "https://github.com/purushpsm147/EpistemicDB/pull/8#issuecomment-7331769835"
+DIRECTOR_VERIFICATION_01 = "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6144518290"
+OLD_SHA256_01 = "3cb015cbf088f32402f9113debf55b168c7e9739a8890d51cf6a642f87d65549"
+NEW_SHA256_01 = "23b81d5933ab211e6d883c18f40c903d852b4cc40bb84056edcef7f3eddf579d"
+PLANNING_TARGET_B_S_01 = 7 * 3600.0      # owner approval: advisory planning target, NOT a stop rule
+
+
+def planning_target(m, stage):
+    """The advisory B planning target applies only under the enacted amendment's manifest."""
+    return PLANNING_TARGET_B_S_01 if stage == "B_calibration" and m.get("_sha256") == NEW_SHA256_01 else None
 
 
 def migrate_ledger(ledger_path, old_m, new_m, owner_approval, director_verification, amendment=AMENDMENT_01):
     """Proposed ledger transition old manifest -> amended manifest (see module docstring)."""
     from . import budget as B
-    for ref, what in ((owner_approval, "owner approval"), (director_verification, "director verification")):
-        if not isinstance(ref, str) or not REVIEW_RE.match(ref):
-            raise AmendmentRefused(f"{what} must be an exact GitHub review/comment URL of this repository")
+    if owner_approval != OWNER_APPROVAL_01:
+        raise AmendmentRefused("owner approval must be exactly OWNER_APPROVAL_01")
+    if director_verification != DIRECTOR_VERIFICATION_01:
+        raise AmendmentRefused("director verification must be exactly DIRECTOR_VERIFICATION_01")
+    if old_m.get("_sha256") != OLD_SHA256_01 or new_m.get("_sha256") != NEW_SHA256_01:
+        raise AmendmentRefused("old/new manifest SHA-256 do not match the amendment's bound hashes")
     budget_only_diff(old_m, new_m, amendment)
     with B.ledger_lock(ledger_path):
         led = B.Ledger(old_m, ledger_path)            # fresh read under the lock; refuses a foreign ledger
+        pending = [e["run_id"] for e in led.d["entries"] if e.get("cpu_external") is None]
+        if pending:
+            raise AmendmentRefused(f"unreconciled external charge for runs {pending}; reconcile before migrating")
         before = json.dumps(led.d["entries"], sort_keys=True)
+        others = json.dumps({k: v for k, v in led.d.items() if k not in ("manifest_sha256", "manifest_history")},
+                            sort_keys=True)
         for stage in B.STAGE_BUDGET_KEY:
             used = led.used(stage)
             if used > B.stage_cap_seconds(new_m, stage) + 1e-9:
@@ -135,5 +159,70 @@ def migrate_ledger(ledger_path, old_m, new_m, owner_approval, director_verificat
         led.d["manifest_sha256"] = new_m["_sha256"]
         if json.dumps(led.d["entries"], sort_keys=True) != before:
             raise AmendmentRefused("prior charges changed during migration")
+        if json.dumps({k: v for k, v in led.d.items() if k not in ("manifest_sha256", "manifest_history")},
+                      sort_keys=True) != others:
+            raise AmendmentRefused("ledger fields other than the hash/history changed")
         led.save()
     return led.d["manifest_history"][-1]
+
+
+# ---------------------------------------------------------------- enacting patch proposal
+PROTOCOL_PATH_REL = "docs/research/E001A_PROTOCOL.md"
+PROTOCOL_12_2_EDITS = [
+    ("| B | 3 |\n", "| B | 10 (E001A-AMENDMENT-01; was 3) |\n"),
+    ("| F | 10 |\n", "| F | 0 (dropped by director decision, review 6143199344; was 10) |\n"),
+    ("- The stage caps sum to 23.5 CPU-hours, within the 24-hour overall cap. The remaining 0.5 h is reserve for one "
+     "re-run of a failed **development** stage only.\n",
+     "- **E001A-AMENDMENT-01 (budget only; owner approval PR #8 comment 7331769835; director verification review "
+     "6144518290).** The stage caps sum to 20.5 CPU-hours. The 0.5 h reserve is for one re-run of a failed "
+     "**development** stage only. The remaining 3 h are **unallocated** and not spendable without a further decision. "
+     "The 24-hour overall cap is unchanged. Stage B has a 10 h hard cap and a 7 h planning target; the planning "
+     "target is advisory (budget trajectory reported at cell boundaries), not a stop criterion. (Before the "
+     "amendment: B 3 h, F 10 h, caps sum 23.5 h.)\n"),
+]
+
+
+def apply_protocol_text(text):
+    for old, new in PROTOCOL_12_2_EDITS:
+        if text.count(old) != 1:
+            raise AmendmentRefused(f"protocol: expected exactly one occurrence of {old[:40]!r}")
+        text = text.replace(old, new)
+    return text
+
+
+def build_enacting_patch(repo_root, outdir):
+    """Write the reviewable enacting-patch PROPOSAL (nothing active is modified):
+    manifest.diff, E001A_PROTOCOL.diff, the full proposed manifest, and the proposed migrated
+    ledger (migrate_ledger applied to a COPY of the repository ledger with the exact bound
+    references and hashes). Deterministic: rerunning reproduces identical files."""
+    import difflib
+    import os
+    import shutil
+    from . import manifest as M
+    os.makedirs(outdir, exist_ok=True)
+    mpath = os.path.join(repo_root, "docs/research/e001a_manifest.yaml")
+    ppath = os.path.join(repo_root, PROTOCOL_PATH_REL)
+    with open(mpath) as fh:
+        mold = fh.read()
+    with open(ppath) as fh:
+        pold = fh.read()
+    mnew, pnew = apply_text(mold), apply_protocol_text(pold)
+
+    def udiff(a, b, name):
+        return "".join(difflib.unified_diff(a.splitlines(True), b.splitlines(True), f"a/{name}", f"b/{name}"))
+    out = {}
+    out["manifest.diff"] = udiff(mold, mnew, "docs/research/e001a_manifest.yaml")
+    out["E001A_PROTOCOL.diff"] = udiff(pold, pnew, PROTOCOL_PATH_REL)
+    out["e001a_manifest.PROPOSED.yaml"] = mnew
+    for name, text in out.items():
+        with open(os.path.join(outdir, name), "w") as fh:
+            fh.write(text)
+    new_m = M.load(os.path.join(outdir, "e001a_manifest.PROPOSED.yaml"))
+    old_m = M.load(mpath)
+    lp = os.path.join(outdir, "BUDGET_LEDGER.migrated.PROPOSED.json")
+    shutil.copy(os.path.join(repo_root, "harness/BUDGET_LEDGER.json"), lp)
+    hist = migrate_ledger(lp, old_m, new_m, OWNER_APPROVAL_01, DIRECTOR_VERIFICATION_01)
+    lock = lp + ".lock"
+    if os.path.exists(lock):
+        os.remove(lock)
+    return {"proposed_manifest_sha256": new_m["_sha256"], "migration": hist}

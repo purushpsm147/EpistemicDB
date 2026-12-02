@@ -1,0 +1,18 @@
+--- a/docs/research/e001a_manifest.yaml
++++ b/docs/research/e001a_manifest.yaml
+@@ -402,11 +402,12 @@
+ budget:
+   stages:
+     A_pilot_smoke: {cpu_hours_max: 0.5, requires: g02_approval}
+-    B_calibration: {cpu_hours_max: 3}
++    B_calibration: {cpu_hours_max: 10}   # E001A-AMENDMENT-01 (budget only): was 3
+     C_dev_tuning:  {cpu_hours_max: 4}
+     DE_heldout_and_oracle: {cpu_hours_max: 6}
+-    F_sweep:       {cpu_hours_max: 10}
+-  stage_caps_sum: 23.5
++    F_sweep:       {cpu_hours_max: 0}    # E001A-AMENDMENT-01: F dropped; was 10
++  stage_caps_sum: 20.5   # E001A-AMENDMENT-01: was 23.5
++  unallocated_hours: 3   # E001A-AMENDMENT-01: not spendable without a further decision
+   cpu_hours_total_max: 24
+   reserve_hours: 0.5      # one re-run of a failed development stage only
+   projection_rule: "after A, project each stage separately (policy and oracle per-eval cost); B/C/DE over cap -> stop and ask director; F over cap -> cut points (>=100) else drop F; a stage hitting its cap halts with partial artifacts labelled incomplete; no borrowing"

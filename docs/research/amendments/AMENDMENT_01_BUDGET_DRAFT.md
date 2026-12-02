@@ -1,6 +1,10 @@
-# E001A-AMENDMENT-01: budget-only redistribution (DRAFT, NOT ENACTED)
+# E001A-AMENDMENT-01: budget-only redistribution (DRAFT; OWNER-APPROVED; NOT ENACTED)
 
-**Status:** draft proposal, prepared under Director Order 003-R3 ([review 6143199344](https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6143199344)). **Nothing here is active.**
+**Status:** draft proposal, prepared under Director Order 003-R3 ([review 6143199344](https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6143199344)).
+
+**Owner approval recorded:** [PR #8 comment 7331769835](https://github.com/purushpsm147/EpistemicDB/pull/8#issuecomment-7331769835) (2026-12-02). It is the owner's explicit approval of exactly this redistribution, relayed by the director.
+
+**Still required:** independent director verification of this amendment and of B readiness, then an explicit execution order. **Nothing here is active.**
 - The active manifest `docs/research/e001a_manifest.yaml` (SHA-256 `3cb015cbf088f32402f9113debf55b168c7e9739a8890d51cf6a642f87d65549`) and its caps remain binding.
 - Enactment requires, in order: (1) **owner approval** of the redistribution; (2) formal **director verification** of this amendment; (3) a separate, explicit stage authorization.
 - This amendment authorizes no execution.
@@ -14,6 +18,12 @@ The director rejected:
 - further optimization loops.
 
 Stage F (the exploratory sweep) has been **dropped** from the authorized plan, which leaves its 10 h allocation unused. This amendment moves part of that already-allocated time to B. The total ceiling does not grow, and no scientific rule changes. Projections are estimates, not guarantees, and B's conservative estimate (30,636 s) is below the proposed B cap (36,000 s) with no further guarantee.
+
+## Approved B budget terms (owner approval, comment 7331769835)
+- B **hard ceiling: 10 h** (36,000 s), never exceeded.
+- B **planning target: 7 h**. This is **not** a new experimental stop criterion. The execution must report its budget trajectory and any expected overrun promptly. Neither the reserve nor the unallocated 3 h is ever drawn automatically.
+- **Expectation:** about 4–5 CPU-h (an estimate, not a guarantee).
+- **Prespecified projections** (estimates, not guarantees), with exact lazy attribution (same decisions as the eager reference; tests in `harness/tests/test_r3.py::LazyAttribution`): **16,394 s nominal, 24,591 s conservative (×1.5)**. The eager figures are 20,424 s and 30,636 s. Both are below the 36,000 s hard ceiling. No new profiling was performed.
 
 ## Allocation (CPU-hours)
 
@@ -57,7 +67,7 @@ The 5 GB artifact cap, $0 spend, zero network calls and zero LLM calls are all u
 
 ## Proposed ledger migration (`harness/e001a/amendment.py:migrate_ledger`; tested on synthetic copies only)
 
-1. Refuse unless both an exact owner-approval reference and an exact director-verification reference (GitHub URLs in this repository) are supplied.
+1. Refuse unless both an exact owner-approval reference and an exact director-verification reference (GitHub URLs in this repository) are supplied. The owner reference will be `https://github.com/purushpsm147/EpistemicDB/pull/8#issuecomment-7331769835` (`amendment.OWNER_APPROVAL_01`). The director-verification reference does not exist yet.
 2. Refuse unless `budget_only_diff(old, new)` holds, and the arithmetic above holds.
 3. Under the exclusive ledger lock, re-read the repository ledger (bound to the old SHA-256).
 4. Refuse if any stage's charged CPU exceeds its amended cap, or if the total exceeds the spendable total. Current charges: A = 193.521090 CPU-s, everything else 0.
@@ -79,4 +89,4 @@ The 5 GB artifact cap, $0 spend, zero network calls and zero LLM calls are all u
 - The salt commitment and the frozen confirmatory design.
 - All prior ledger charges.
 
-**Owner decision requested (only):** whether to approve redistributing already-allocated CPU time as tabulated above.
+**Owner decision:** approved (comment 7331769835). No further owner approval is required for this exact redistribution. **Next:** director verification, then the enacting change (manifest edit, protocol §12.2 text, ledger migration with both references), then an explicit stage authorization. None of these has been performed.

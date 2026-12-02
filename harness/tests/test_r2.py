@@ -67,7 +67,7 @@ class AttributionClarifications(unittest.TestCase):
         orig = (calibrate.generate, calibrate.measure_full)
         calibrate.generate = lambda m, c, s, i, salt, rates=None, sizes=None, overrides=None, base_cache=None: (rates, overrides or {})
 
-        def mf(w, m, reference=False):
+        def mf(w, m, reference=False, attribution=True):
             rates, ov = w
             q = ov.get("q_auth", 0.8)
             bump = 300 if q != 0.8 else 0                 # pathological: q_auth changes materiality

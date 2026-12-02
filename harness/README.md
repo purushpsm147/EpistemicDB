@@ -92,7 +92,8 @@ python -m e001a.cli dev-run --cell C --index I --out runs   # Stage C
 - **Profiling and projection:** `artifacts/profiling_003R2/RESULTS.md`. **B is still over its cap (30,636 s ×1.5 vs 10,800 s): STOP.** Alternatives are listed there.
 
 ## Order 003-R3 (director review 6143199344)
-- **Budget amendment, DRAFT, not enacted:** `docs/research/amendments/AMENDMENT_01_BUDGET_DRAFT.md`. It moves B from 3 h to 10 h and F from 10 h to 0 h, with 3 h left unallocated; the 24 h total is unchanged.
+- **Budget amendment, DRAFT, owner-approved (PR #8 comment 7331769835), not enacted:** `docs/research/amendments/AMENDMENT_01_BUDGET_DRAFT.md`. It moves B from 3 h to 10 h (hard ceiling; 7 h planning target, which is not a stop rule) and F from 10 h to 0 h, with 3 h left unallocated; the 24 h total is unchanged. Director verification is still pending.
+- **Exact lazy attribution** (`calibrate_cell(lazy=True)`, the default): P07/P09 cause bounds are skipped in intermediate bisection runs, whose decisions never use them, and logged as `not_evaluated` (never zero). They are fully computed for the final joint check and every floor-repair check. `lazy=False` is the eager reference. Rates, statuses, logs and all decision-relevant counts and bounds are identical (`tests/test_r3.py::LazyAttribution`: real synthetic calibrations, including one reaching the joint, share and floor checks, plus fake paths for q_auth repair, the ambiguity stop and failure).
   - Tooling: `e001a/amendment.py` (exact text transform, budget-only diff validator, approval-gated locked ledger migration).
   - Tests: `tests/test_r3.py`, on synthetic copies only. The active manifest and ledger are untouched, and the current caps remain binding.
 - **Readiness validation, strict:**

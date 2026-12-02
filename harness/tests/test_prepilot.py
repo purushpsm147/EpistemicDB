@@ -127,7 +127,7 @@ class Calibration(unittest.TestCase):
         orig = (calibrate.generate, calibrate.measure_full)
         calibrate.generate = lambda m, c, s, i, salt, rates=None, sizes=None, overrides=None, base_cache=None: FakeWorld(rates, overrides)
 
-        def mf(w, m, pool=None):
+        def mf(w, m, pool=None, attribution=True):
             q = w.overrides.get("q_auth", 0.8)
             return {"intervals": 10000, "material": round(10000 * mat(w.rates)), "immaterial": round(10000 * imm(w.rates)),
                     "requests": 10000, "answerable": round(10000 * ans(q)), "reuse_opportunity": 3000,

@@ -217,7 +217,7 @@ class Diagnostics(unittest.TestCase):
     def test_share_target_not_achieved_stops(self):
         orig = (calibrate.generate, calibrate.measure_full)
         calibrate.generate = lambda m, c, s, i, salt, rates=None, sizes=None, overrides=None, base_cache=None: rates
-        calibrate.measure_full = lambda r, m, pool=None: {"intervals": 10000, "material": round(10000 * 0.5 * r["r_mat"]),
+        calibrate.measure_full = lambda r, m, pool=None, attribution=True: {"intervals": 10000, "material": round(10000 * 0.5 * r["r_mat"]),
                                                "immaterial": round(10000 * r["r_f"]), "requests": 10000,
                                                "answerable": 9000, "reuse_opportunity": 3000,
                                                "insdel_in": round(1000 * r["r_mat"]), "insdel_ambiguous": 0,

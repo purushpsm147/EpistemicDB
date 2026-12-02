@@ -29,7 +29,7 @@ def _O_canon(w, item, t, m):
     return _repr_O(d.O, "canon")
 
 
-def measure_full(w, m, reference=False):
+def measure_full(w, m, reference=False, attribution=True):
     """Per reuse interval (consecutive requests on an item): material / immaterial counts,
     with c* agreed by evaluators A and B (process-separated); plus floor counts per request.
 
@@ -50,7 +50,8 @@ def measure_full(w, m, reference=False):
     orc = R.run_oracles(w, qs)             # raises OracleDisagreement on any A/B mismatch
     items = {it.item_id: it for it in w.items}
     scoped = str(w.cell_id) in AT.SCOPE_CELLS
-    aidx = AT.domain_index(AT.event_effects(w)) if scoped else {}
+    evaluate_attr = scoped and attribution
+    aidx = AT.domain_index(AT.event_effects(w)) if evaluate_attr else {}
     prev, ocache, material = {}, {}, []
     n = mat = imm = answerable = opp = 0
 
@@ -81,7 +82,13 @@ def measure_full(w, m, reference=False):
         prev[r.item_id] = (r.idx, r.tick)
     cnt = {f"{c}_{v}": 0 for c in ("insdel", "phtime") for v in ("in", "ambiguous", "out")}
     nq = 0
-    if scoped and material:
+    if scoped and not attribution:
+        # exact lazy attribution (owner/director addendum, comment 7331769835): this run's
+        # decision does not use the cause bounds -> NOT EVALUATED (never reported as zero)
+        return {"intervals": n, "material": mat, "immaterial": imm, "requests": len(w.requests),
+                "answerable": answerable, "reuse_opportunity": opp, "attribution_queries": 0,
+                "attribution_scope": 1, "attribution_evaluated": 0}
+    if evaluate_attr and material:
         def vq(it, t):
             return {"qid": f"v|{it.item_id}|{t}", "item_id": it.item_id, "t": t, "principal": "p0"}
         plans = [(it, a, b, sorted(AT.plan_ticks(it, a, b, aidx))) for it, a, b in material]
@@ -104,7 +111,7 @@ def measure_full(w, m, reference=False):
             cnt["phtime_" + AT.classify(pts, AT.PHANTOM_TIME_CLASS)] += 1
     return {"intervals": n, "material": mat, "immaterial": imm, "requests": len(w.requests),
             "answerable": answerable, "reuse_opportunity": opp, "attribution_queries": nq,
-            "attribution_scope": int(scoped), **cnt}
+            "attribution_scope": int(scoped), "attribution_evaluated": int(evaluate_attr), **cnt}
 
 
 def measure(w, m):
@@ -126,7 +133,15 @@ def sig3(x):
     return float(f"{x:.3g}")
 
 
-def calibrate_cell(m, cell_id, stage_run=None, worlds=None, max_iter=None, tol=None, sizes=None):
+def calibrate_cell(m, cell_id, stage_run=None, worlds=None, max_iter=None, tol=None, sizes=None, lazy=True,
+                   split="dev", salt="dev-public"):
+    """Stage B for one cell. lazy=True (default; exact): the P07/P09 cause attribution is
+    skipped only in intermediate bisection runs, whose decisions use p_material/p_immaterial
+    alone, and is fully evaluated for the final joint check and every floor-repair run.
+    Skipped diagnostics are logged as "not_evaluated", never zero. lazy=False is the eager
+    reference (attribution in every run); both give identical rates, statuses and every
+    decision-relevant count and bound (tests). split/salt default to the development
+    seeds; unit tests pass a synthetic unit salt (never the study seeds)."""
     cal = m["calibration"]
     worlds = worlds or cal["worlds"]
     max_iter = max_iter or cal["steps"][0]["max_iter"]
@@ -137,15 +152,15 @@ def calibrate_cell(m, cell_id, stage_run=None, worlds=None, max_iter=None, tol=N
     last_cost = [0.0]
     base_cache = {}          # rate-invariant world data (base tables, items, slots, schedules), exact reuse
 
-    def run(rates, overrides=None):
+    def run(rates, overrides=None, attribution=True):
         if stage_run is not None:
             stage_run.check_next(last_cost[0])
             c0 = stage_run.used()
         tot = {}
         for i in range(worlds):
-            w = generate(m, cell_id, "dev", i, "dev-public", rates=rates, sizes=sizes, overrides=overrides,
+            w = generate(m, cell_id, split, i, salt, rates=rates, sizes=sizes, overrides=overrides,
                          base_cache=base_cache)
-            for k, v in measure_full(w, m).items():
+            for k, v in measure_full(w, m, attribution=attribution).items():
                 tot[k] = tot.get(k, 0) + v
             if stage_run is not None:
                 stage_run.check()
@@ -153,8 +168,12 @@ def calibrate_cell(m, cell_id, stage_run=None, worlds=None, max_iter=None, tol=N
             last_cost[0] = stage_run.used() - c0
         # aggregate (ratio of totals over the 20 development worlds)
         mt = max(1, tot["material"])
-        out = {"share_insert_delete": [tot["insdel_in"] / mt, (tot["insdel_in"] + tot["insdel_ambiguous"]) / mt],
-               "share_phantom_or_time": [tot["phtime_in"] / mt, (tot["phtime_in"] + tot["phtime_ambiguous"]) / mt],
+        # shares are evaluated only if EVERY in-scope world evaluated them (else "not_evaluated")
+        evaluated = "insdel_in" in tot and tot.get("attribution_evaluated", 0) == tot.get("attribution_scope", 0)
+        out = {"share_insert_delete": [tot["insdel_in"] / mt, (tot["insdel_in"] + tot["insdel_ambiguous"]) / mt]
+               if evaluated else "not_evaluated",
+               "share_phantom_or_time": [tot["phtime_in"] / mt, (tot["phtime_in"] + tot["phtime_ambiguous"]) / mt]
+               if evaluated else "not_evaluated",
                "p_material": tot["material"] / max(1, tot["intervals"]),
                "p_immaterial": tot["immaterial"] / max(1, tot["intervals"]),
                "answerable_share": tot["answerable"] / max(1, tot["requests"]),
@@ -172,7 +191,7 @@ def calibrate_cell(m, cell_id, stage_run=None, worlds=None, max_iter=None, tol=N
             r = dict(rates, **{key: mid})
             if key == "r_f":
                 r["r_nonf"] = mid
-            val = run(r)[which]
+            val = run(r, attribution=not lazy)[which]     # bisection decisions never use cause bounds
             if within(val, target):
                 return mid
             lo, hi = (mid, hi) if val < target else (lo, mid)

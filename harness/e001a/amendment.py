@@ -106,7 +106,8 @@ def budget_only_diff(old_m, new_m, amendment=AMENDMENT_01):
     return True
 
 
-REVIEW_RE = re.compile(r"^https://github\.com/purushpsm147/EpistemicDB/(pull/\d+#pullrequestreview-\d+|issues/\d+#issuecomment-\d+)$")
+REVIEW_RE = re.compile(r"^https://github\.com/purushpsm147/EpistemicDB/(pull/\d+#pullrequestreview-\d+|(issues|pull)/\d+#issuecomment-\d+)$")
+OWNER_APPROVAL_01 = "https://github.com/purushpsm147/EpistemicDB/pull/8#issuecomment-7331769835"
 
 
 def migrate_ledger(ledger_path, old_m, new_m, owner_approval, director_verification, amendment=AMENDMENT_01):

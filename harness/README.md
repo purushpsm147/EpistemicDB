@@ -91,6 +91,22 @@ python -m e001a.cli dev-run --cell C --index I --out runs   # Stage C
   - bootstrap never overwrites an existing ledger.
 - **Profiling and projection:** `artifacts/profiling_003R2/RESULTS.md`. **B is still over its cap (30,636 s ×1.5 vs 10,800 s): STOP.** Alternatives are listed there.
 
+## Order 003-R3 (director review 6143199344)
+- **Budget amendment, DRAFT, not enacted:** `docs/research/amendments/AMENDMENT_01_BUDGET_DRAFT.md`. It moves B from 3 h to 10 h and F from 10 h to 0 h, with 3 h left unallocated; the 24 h total is unchanged.
+  - Tooling: `e001a/amendment.py` (exact text transform, budget-only diff validator, approval-gated locked ledger migration).
+  - Tests: `tests/test_r3.py`, on synthetic copies only. The active manifest and ledger are untouched, and the current caps remain binding.
+- **Readiness validation, strict:**
+  - exact repository, PR and review URL, tied to an integer review ID, which the stage gate entry must repeat (`readiness_review_id`);
+  - a 40-hex reviewed head;
+  - the projection must be finite, positive and not a bool;
+  - any schema error refuses.
+- **Ledger concurrency:**
+  - the lock is taken before the authoritative read and held for the whole run;
+  - `charge_external` and migration re-read under the lock;
+  - unreconciled prior runs are checked under the run's own lock;
+  - parallel charges lose nothing.
+- **P07/P09 cause bounds** are a conservative observed-change attribution (partial identification), not full causal identification.
+
 ## Budget and artifacts (§12)
 - (Superseded in part by Order 003-R: the ledger is now the single persistent `BUDGET_LEDGER.json`, not a per-run-directory file.) Each stage runs under `with budget.StageRun(...)`. Children (oracle processes, the CE suite) get an OS CPU limit (`RLIMIT_CPU`) equal to the stage's remaining budget, and this process gets a SIGXCPU guard that is re-armed at every check. Checks run between policy configurations, worlds and calibration runs. Any exception persists the consumption and labels the stage incomplete. The artifact cap counts every byte in the run directory, metadata included. Cumulative CPU (own plus waited-for children, i.e. the oracle processes) is kept per stage in `<out>/budget_ledger.json`, so the cap holds across invocations. A stage that reaches its cap is **halted**: its artifacts stay, `<stage>.INCOMPLETE.json` labels them, and the stage refuses to resume without a director decision. No stage borrows another stage's cap, and the 0.5 h reserve is never drawn automatically.
 - Stage A measures per-evaluation policy, memoized-oracle and authorization-check CPU separately, and projects B, C, D+E and F pessimistically:

@@ -123,6 +123,12 @@ def check(m):
     need(b["cpu_hours_total_max"] == 24 and b["spend_usd"] == 0 and b["network_calls"] == 0 and b["llm_calls"] == 0,
          "budget caps 24h/$0/no network/no LLM")
     need(b["artifacts"]["compressed_gb_max"] == 5, "artifact cap 5 GB")
+    unalloc = b.get("unallocated_hours", 0.0)
+    need(isinstance(unalloc, (int, float)) and not isinstance(unalloc, bool) and unalloc >= 0,
+         "unallocated_hours must be a non-negative number")
+    need(abs(b["stage_caps_sum"] + b["reserve_hours"] + unalloc - b["cpu_hours_total_max"]) < 1e-9
+         if "unallocated_hours" in b else b["stage_caps_sum"] + b["reserve_hours"] <= b["cpu_hours_total_max"] + 1e-9,
+         "stage caps + reserve (+ unallocated) must account for the 24 h total")
 
     # calibration status is reported, not an error, before Stage B
     return sorted(errs)

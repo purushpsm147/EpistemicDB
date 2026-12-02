@@ -56,7 +56,7 @@ def cmd_smoke(a, m):
     _gated_ledger(a, m)
     from .smoke import run_smoke
     try:
-        with B.StageRun(m, "A_pilot_smoke", a.out, ledger_path=a.ledger) as sr:
+        with B.StageRun(m, "A_pilot_smoke", a.out, ledger_path=a.ledger, require_reconciled_runs=True) as sr:
             B.preflight("A_pilot_smoke", sr.remaining(), out_dir=a.out)
             res = run_smoke(m, sr)
             passed = all(v is True for v in res["checks"].values()) and res.get("complete", False)
@@ -88,7 +88,7 @@ def _gated_ledger(a, m):
     execution must be externally reconciled before the next invocation."""
     if os.path.abspath(a.ledger) != os.path.abspath(B.LEDGER_PATH):
         raise SystemExit("gated stages must use the repository budget ledger (no alternate ledger)")
-    B.require_reconciled(B.Ledger(m, a.ledger))
+    # the unreconciled-run check is repeated authoritatively under the ledger lock (StageRun)
 
 
 def cmd_calibrate(a, m):
@@ -97,7 +97,7 @@ def cmd_calibrate(a, m):
     _require_pilot(m, "B_calibration", a.ledger)
     from .calibrate import calibrate_cell
     try:
-        with B.StageRun(m, "B_calibration", a.out, ledger_path=a.ledger) as sr:
+        with B.StageRun(m, "B_calibration", a.out, ledger_path=a.ledger, require_reconciled_runs=True) as sr:
             B.preflight("B_calibration", sr.remaining(), out_dir=a.out)
             try:
                 res = calibrate_cell(m, a.cell, stage_run=sr)
@@ -121,7 +121,7 @@ def cmd_dev_run(a, m):
     _require_pilot(m, "C_dev_tuning", a.ledger)
     base = os.path.join(a.out, f"C_{a.cell}_dev_{a.index:04d}")
     try:
-        with B.StageRun(m, "C_dev_tuning", a.out, ledger_path=a.ledger) as sr:
+        with B.StageRun(m, "C_dev_tuning", a.out, ledger_path=a.ledger, require_reconciled_runs=True) as sr:
             B.preflight("C_dev_tuning", sr.remaining(), out_dir=a.out)
             u = sr.led.d["pilot"]["units"]
             n_cfg = sum(1 for _ in M.policy_configs(m))

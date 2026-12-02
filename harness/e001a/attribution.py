@@ -1,5 +1,10 @@
 """Material-change cause attribution for the P07/P09 share diagnostics (Order 003-R item 3).
 
+SCOPE OF CLAIMS (Order 003-R3 item 4): the [lower, upper] bounds are a CONSERVATIVE
+OBSERVED-CHANGE ATTRIBUTION over net c* changes at evaluated ticks. They are partial
+identification, not full causal identification: unobserved flip-backs, co-occurring
+writes and unresolved causes are bounded, never resolved.
+
 Two steps, both deterministic:
 
 1. **Ordered event replay** (`event_effects`). The event log is replayed in log order from

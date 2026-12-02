@@ -100,6 +100,44 @@ class PreflightFailed(RuntimeError):
     pass
 
 
+class LedgerBusy(RuntimeError):
+    pass
+
+
+def _acquire(path, timeout):
+    import fcntl
+    import time
+    fh = open(path + ".lock", "a")
+    t_end = time.monotonic() + timeout
+    while True:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fh
+        except OSError:
+            if time.monotonic() >= t_end:
+                fh.close()
+                raise LedgerBusy(f"budget ledger {path} is locked by another execution") from None
+            time.sleep(0.05)
+
+
+class ledger_lock:
+    """Exclusive inter-process lock on a ledger (`<ledger>.lock`, flock). Every
+    authoritative read-modify-write of the ledger happens while holding it: StageRun holds
+    it for the whole execution; standalone mutations (charge_external, amendment migration)
+    take it, re-read the file and then write. timeout=0 means non-blocking."""
+
+    def __init__(self, path, timeout=30.0):
+        self.path, self.timeout, self.fh = path, timeout, None
+
+    def __enter__(self):
+        self.fh = _acquire(self.path, self.timeout)
+        return self
+
+    def __exit__(self, *a):
+        self.fh.close()
+        return False
+
+
 class Ledger:
     """The single persistent budget ledger (Order 003-R item 3), committed in the repository
     at harness/BUDGET_LEDGER.json. It is cumulative across invocations, run directories and
@@ -113,6 +151,12 @@ class Ledger:
 
     def __init__(self, m, path=None):
         self.m, self.path = m, path or LEDGER_PATH
+        self.reload()
+
+    def reload(self):
+        """(Re-)read the authoritative state from disk; callers mutating the ledger do this
+        while holding ledger_lock, so no stale in-memory state is ever written back."""
+        m = self.m
         try:
             with open(self.path) as fh:
                 self.d = json.load(fh)
@@ -160,18 +204,21 @@ class Ledger:
         e["charged"] = max(e["cpu_internal"], e["cpu_external"] or 0.0)
         return e
 
-    def charge_external(self, run_id, cpu_external, ref=""):
+    def charge_external(self, run_id, cpu_external, ref="", timeout=30.0):
         """External measurement (e.g. watchdog RUSAGE_CHILDREN): the HIGHER of the internal
-        and external values is charged, never the smaller."""
-        e = self.entry(run_id)
-        if e is None:
-            raise KeyError(f"no ledger entry for run {run_id}")
-        e["cpu_external"] = max(e["cpu_external"] or 0.0, cpu_external)
-        e["charged"] = max(e["cpu_internal"], e["cpu_external"])
-        if ref:
-            e["ref"] = (e.get("ref", "") + " " + ref).strip()
-        self.save()
-        return e
+        and external values is charged, never the smaller. Serialized: takes the ledger lock,
+        re-reads fresh state, mutates, writes; concurrent charges are never lost."""
+        with ledger_lock(self.path, timeout):
+            self.reload()
+            e = self.entry(run_id)
+            if e is None:
+                raise KeyError(f"no ledger entry for run {run_id}")
+            e["cpu_external"] = max(e["cpu_external"] or 0.0, cpu_external)
+            e["charged"] = max(e["cpu_internal"], e["cpu_external"])
+            if ref:
+                e["ref"] = (e.get("ref", "") + " " + ref).strip()
+            self.save()
+            return dict(e)
 
 
 def require_reconciled(led):
@@ -281,24 +328,31 @@ class StageRun:
     checkpointed into the ledger at every check, so an abrupt kill loses at most one unit.
     Artifact bytes are cumulative across all executions with metadata headroom reserved."""
 
-    def __init__(self, m, stage, out_dir, ledger_path=None, run_id=None):
+    def __init__(self, m, stage, out_dir, ledger_path=None, run_id=None, require_reconciled_runs=False):
         import time
         self.m, self.stage, self.out_dir = m, stage, out_dir
         os.makedirs(out_dir, exist_ok=True)
-        self.led = Ledger(m, ledger_path)
-        import fcntl
-        self._lock = open(self.led.path + ".lock", "w")
+        path = ledger_path or LEDGER_PATH
+        # lock FIRST (non-blocking: refuse parallel runs), THEN the authoritative read
         try:
-            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)      # no parallel ledger use
-        except OSError:
-            self._lock.close()
+            self._lock = _acquire(path, 0)
+        except LedgerBusy:
             raise BudgetExceeded("budget ledger is in use by another execution; refusing parallel run") from None
+        try:
+            self.led = Ledger(m, path)
+            if require_reconciled_runs:
+                require_reconciled(self.led)        # under the same lock as the new run
+        except Exception:
+            self._lock.close()
+            raise
         if self.led.d["halted"].get(stage):
+            self._lock.close()
             raise BudgetExceeded(f"stage {stage} was halted at its cap; director decision required")
         self.cap = stage_cap_seconds(m, stage)
         self.total_cap = m["budget"]["cpu_hours_total_max"] * 3600.0 - RESERVE_CPU_S
         self.run_id = run_id or f"{stage}-{time.time_ns()}-{os.getpid()}"
         if self.led.entry(self.run_id) is not None:
+            self._lock.close()
             raise BudgetExceeded(f"run id {self.run_id} already charged; no resume without a decision")
         self.base = self.led.used(stage)
         self.base_total = self.led.total_used()

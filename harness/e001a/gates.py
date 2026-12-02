@@ -13,6 +13,11 @@ class GateClosed(PermissionError):
     pass
 
 
+def load_from(path):
+    with open(path) as fh:
+        return json.load(fh)
+
+
 def load():
     if not os.path.exists(GATES_PATH):
         return {s: {"open": False} for s in STAGES}

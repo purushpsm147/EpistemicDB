@@ -153,9 +153,12 @@ if __name__ == "__main__":
 
 
 class Readiness(unittest.TestCase):
+    URL = "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-{}"
+
     def _rec(self, **over):
         from e001a import readiness as RD
-        rec = {"status": "approved", "authorized_by": "https://github.com/x/y/pull/8#pullrequestreview-1",
+        rec = {"status": "approved", "review_id": 123, "authorized_by": self.URL.format(123),
+               "repo": "purushpsm147/EpistemicDB", "pr": 8, "reviewed_head": "a" * 40,
                "stage": "B_calibration", "manifest_sha256": MANIFEST["_sha256"], "code_sha256": RD.code_sha256(),
                "references": {"original_stage_a_run": "stageA_2026-12-01", "original_stage_a_result": "FAIL",
                               "supplementary_check": "S1_detector_sensitivity_fixture"},
@@ -163,34 +166,57 @@ class Readiness(unittest.TestCase):
         rec.update(over)
         return rec
 
-    def _write(self, d, rec):
+    def _write(self, d, rec, gate_rid=123, raw=None):
         import json
         p = os.path.join(d, "READINESS.json")
         with open(p, "w") as fh:
-            json.dump({"B_calibration": rec}, fh)
-        return p
+            fh.write(raw if raw is not None else json.dumps({"B_calibration": rec}))
+        g = os.path.join(d, "GATES.json")
+        with open(g, "w") as fh:
+            json.dump({"B_calibration": {"open": False, "readiness_review_id": gate_rid}}, fh)
+        return p, g
 
     def test_valid_record_accepted_and_every_mismatch_refused(self):
         from e001a import readiness as RD
         with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(RD.require("B_calibration", MANIFEST, self._write(d, self._rec()))["status"], "approved")
-            bad = [dict(status="proposed"), dict(authorized_by="me"), dict(stage="C_dev_tuning"),
-                   dict(manifest_sha256="0" * 64), dict(code_sha256="1" * 64),
+            p, g = self._write(d, self._rec())
+            self.assertEqual(RD.require("B_calibration", MANIFEST, p, g)["status"], "approved")
+            bad = [dict(status="proposed"),
+                   dict(authorized_by="https://github.com/evil/EpistemicDB/pull/8#pullrequestreview-123"),
+                   dict(authorized_by="https://github.com/purushpsm147/EpistemicDB/pull/9#pullrequestreview-123"),
+                   dict(authorized_by="x https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-123"),
+                   dict(authorized_by=self.URL.format(124)), dict(review_id=True), dict(review_id="123"),
+                   dict(repo="other/repo"), dict(pr=9), dict(pr=True), dict(reviewed_head="abc"),
+                   dict(reviewed_head="G" * 40), dict(stage="C_dev_tuning"), dict(manifest_sha256="0" * 64),
+                   dict(code_sha256="1" * 64),
                    dict(references={"original_stage_a_run": "stageA_2026-12-01", "original_stage_a_result": "PASS",
                                     "supplementary_check": "S1_detector_sensitivity_fixture"}),
-                   dict(references={}), dict(conservative_projection_s=99999.0), dict(conservative_projection_s=None)]
+                   dict(references=[]), dict(conservative_projection_s=99999.0), dict(conservative_projection_s=None),
+                   dict(conservative_projection_s=True), dict(conservative_projection_s=float("nan")),
+                   dict(conservative_projection_s=float("inf")), dict(conservative_projection_s=-5.0),
+                   dict(conservative_projection_s=0)]
             for over in bad:
+                p, g = self._write(d, self._rec(**over))
                 with self.assertRaises(RD.ReadinessRefused, msg=str(over)):
-                    RD.require("B_calibration", MANIFEST, self._write(d, self._rec(**over)))
+                    RD.require("B_calibration", MANIFEST, p, g)
+            p, g = self._write(d, self._rec(), gate_rid=999)          # gate not tied to this review
             with self.assertRaises(RD.ReadinessRefused):
-                RD.require("B_calibration", MANIFEST, os.path.join(d, "missing.json"))
+                RD.require("B_calibration", MANIFEST, p, g)
+            for raw in ("[]", '{"B_calibration": 5}', '{"B_calibration": {"review_id": {}}}', "{", ""):
+                p, g = self._write(d, None, raw=raw)
+                with self.assertRaises(RD.ReadinessRefused, msg=raw):
+                    RD.require("B_calibration", MANIFEST, p, g)
             with self.assertRaises(RD.ReadinessRefused):
-                RD.require("C_dev_tuning", MANIFEST, self._write(d, self._rec()))     # no record for C
+                RD.require("B_calibration", MANIFEST, os.path.join(d, "missing.json"), g)
+            p, g = self._write(d, self._rec())
+            with self.assertRaises(RD.ReadinessRefused):
+                RD.require("C_dev_tuning", MANIFEST, p, g)                # no record for C
 
     def test_repository_has_no_active_readiness_and_pilot_flag_untouched(self):
-        from e001a import readiness as RD, budget as B
+        from e001a import readiness as RD, budget as B, gates
         self.assertFalse(os.path.exists(RD.READINESS_PATH))
         self.assertFalse(B.Ledger(MANIFEST).d["pilot"]["passed"])
+        self.assertFalse(any(v.get("open") for k, v in gates.load().items() if isinstance(v, dict)))
         with self.assertRaises(RD.ReadinessRefused):
             RD.require("B_calibration", MANIFEST)
 
@@ -260,3 +286,59 @@ class ResourceHardening(unittest.TestCase):
             e = __import__("e001a.budget", fromlist=["x"]).Ledger(MANIFEST, p).entry("w1")
             self.assertIsNotNone(e["cpu_external"])
             self.assertEqual(e["charged"], max(e["cpu_internal"], e["cpu_external"]))
+
+
+class LedgerConcurrency(unittest.TestCase):
+    """Order 003-R3 correction 2: lock before authoritative read; serialized mutations."""
+
+    def test_stale_instance_cannot_lose_a_charge(self):
+        from e001a import budget as B
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            for rid in ("r1", "r2"):
+                B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=p, run_id=rid).close()
+            stale1, stale2 = B.Ledger(MANIFEST, p), B.Ledger(MANIFEST, p)   # both loaded before any charge
+            stale1.charge_external("r1", 5.0)
+            stale2.charge_external("r2", 7.0)                               # must not overwrite r1's charge
+            fresh = B.Ledger(MANIFEST, p)
+            self.assertEqual((fresh.entry("r1")["cpu_external"], fresh.entry("r2")["cpu_external"]), (5.0, 7.0))
+
+    def test_charge_waits_for_or_refuses_a_running_execution(self):
+        from e001a import budget as B
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=p, run_id="old").close()
+            sr = B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=p, run_id="new")   # holds the lock
+            with self.assertRaises(B.LedgerBusy):
+                B.Ledger(MANIFEST, p).charge_external("old", 1.0, timeout=0.2)
+            sr.close()
+            self.assertEqual(B.Ledger(MANIFEST, p).charge_external("old", 1.0)["cpu_external"], 1.0)
+
+    def test_reconciliation_checked_under_the_run_lock(self):
+        from e001a import budget as B
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=p, run_id="u").close()
+            with self.assertRaises(B.PreflightFailed):
+                B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=p, run_id="v", require_reconciled_runs=True)
+            # the refused run released the lock and left no entry
+            self.assertIsNone(B.Ledger(MANIFEST, p).entry("v"))
+            B.Ledger(MANIFEST, p).charge_external("u", 2.0)
+            B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=p, run_id="v", require_reconciled_runs=True).close()
+
+    def test_parallel_processes_charging_lose_nothing(self):
+        import subprocess
+        import sys
+        from e001a import budget as B
+        harness = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            ids = [f"q{i}" for i in range(6)]
+            for rid in ids:
+                B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=p, run_id=rid).close()
+            code = ("import sys; sys.path.insert(0, %r); from e001a import manifest as M, budget as B; "
+                    "m = M.load(M.DEFAULT_PATH); B.Ledger(m, %r).charge_external(sys.argv[1], float(sys.argv[2]))" % (harness, p))
+            procs = [subprocess.Popen([sys.executable, "-c", code, rid, str(i + 1)]) for i, rid in enumerate(ids)]
+            self.assertEqual([pr.wait() for pr in procs], [0] * len(ids))
+            led = B.Ledger(MANIFEST, p)
+            self.assertEqual([led.entry(r)["cpu_external"] for r in ids], [float(i + 1) for i in range(len(ids))])

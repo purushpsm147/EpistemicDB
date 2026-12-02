@@ -9,3 +9,7 @@ Can execution-derived observation receipts and materiality-aware validation redu
 Project owner: purushpsm147. ChatGPT is director and independent reviewer; Claude is research and engineering lead. GitHub issues, PRs and recorded gate decisions are the shared control plane. Only approved tasks may advance. Research and protocol must be reviewed before engineering. Use one branch/PR per task, no direct pushes to main after initialization, no self-merge, no secrets or private datasets. Public repository: use synthetic data, public sources and redacted artifacts only. No paid infrastructure or live cloud access without owner approval. No license selected yet; do not copy third-party code without a license review.
 
 See repository issues for the director desk, master tracker and active assignment.
+
+## Constitution
+
+See [CONSTITUTION.md](CONSTITUTION.md) for the project's guiding principles, provisional architectural preferences and evidence-driven amendment process.

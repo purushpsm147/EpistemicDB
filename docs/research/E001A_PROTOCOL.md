@@ -627,13 +627,13 @@ Definitions:
 | Stage | CPU-hour cap |
 |---|---|
 | A | 0.5 |
-| B | 3 |
+| B | 10 (E001A-AMENDMENT-01; was 3) |
 | C | 4 |
 | D + E | 6 |
-| F | 10 |
+| F | 0 (dropped by director decision, review 6143199344; was 10) |
 | **Total** | **24 CPU-hours** |
 
-- The stage caps sum to 23.5 CPU-hours, within the 24-hour overall cap. The remaining 0.5 h is reserve for one re-run of a failed **development** stage only.
+- **E001A-AMENDMENT-01 (budget only; owner approval PR #8 comment 7331769835; director verification review 6144518290).** The stage caps sum to 20.5 CPU-hours. The 0.5 h reserve is for one re-run of a failed **development** stage only. The remaining 3 h are **unallocated** and not spendable without a further decision. The 24-hour overall cap is unchanged. Stage B has a 10 h hard cap and a 7 h planning target; the planning target is advisory (budget trajectory reported at cell boundaries), not a stop criterion. (Before the amendment: B 3 h, F 10 h, caps sum 23.5 h.)
 - **Per-stage pilot projection and stop (v4).** After Stage A, the per-evaluation policy cost, memoized oracle cost and authorization-check cost are measured separately and projected for **each** of stages B–F, using its worst-case count from §12.1.
   - B, C or D+E projected over its cap → **stop before that stage** and request a director decision. These stages are never silently reduced.
   - F projected over its cap → reduce sweep points proportionally, down to ≥ 100. If it is still over → drop F and report.

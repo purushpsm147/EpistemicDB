@@ -65,7 +65,7 @@ def cmd_smoke(a, m):
                                  "compression": res.get("compression")}
             _write_json(sr, "A_smoke_result.json", res)
             _timing(sr, "A_smoke.timing.json", sr.used())
-            sr.close()
+            # no sr.close() here: the lock is held until __exit__'s final checkpoint
     except B.BudgetExceeded as e:
         return _halted("A_pilot_smoke", e)
     print(json.dumps(res, indent=1, default=str))
@@ -105,15 +105,14 @@ def cmd_calibrate(a, m):
                 res = {"status": "stop_oracle_disagreement", "detail": str(e)}
             res.update(cell=a.cell, manifest_sha256=m["_sha256"], complete=True)
             _write_json(sr, f"B_calibration_{a.cell}.json", res)
+            sr.set_outcome(a.cell, res["status"])        # only "ok" counts as a completed cell
             # budget trajectory at the cell boundary (advisory; not a stop rule)
             from . import amendment as AMD
-            sr._checkpoint()
             traj = B.trajectory(sr.led, "B_calibration", len(m["cells"]), sr.cap,
-                                AMD.planning_target(m, "B_calibration"), current_complete=False)
+                                AMD.planning_target(m, "B_calibration"), current_run_id=sr.run_id)
             _write_json(sr, f"B_trajectory_after_{a.cell}.json", traj)
             print(json.dumps({"budget_trajectory": traj}, indent=1))
             _timing(sr, f"B_calibration_{a.cell}.timing.json", sr.used())
-            sr.close()
     except B.BudgetExceeded as e:
         return _halted("B_calibration", e)
     print(json.dumps({k: v for k, v in res.items() if k != "log"}, indent=1))
@@ -145,7 +144,6 @@ def cmd_dev_run(a, m):
                          "records_digest": R.records_digest(recs), "complete": True,
                          "agg": {f"{k[0]}#{k[1]}": v for k, v in agg.items()}})
             _timing(sr, os.path.basename(base) + ".timing.json", sr.used())
-            sr.close()
     except B.BudgetExceeded as e:
         return _halted("C_dev_tuning", e)
     print(base)

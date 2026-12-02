@@ -38,7 +38,18 @@
   }
  ],
  "halted": {},
- "manifest_sha256": "3cb015cbf088f32402f9113debf55b168c7e9739a8890d51cf6a642f87d65549",
+ "manifest_history": [
+  {
+   "amendment": "E001A-AMENDMENT-01-BUDGET",
+   "charged_cpu_s_at_migration": 193.52109,
+   "director_verification": "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6144518290",
+   "entries_carried": 4,
+   "new_manifest_sha256": "23b81d5933ab211e6d883c18f40c903d852b4cc40bb84056edcef7f3eddf579d",
+   "old_manifest_sha256": "3cb015cbf088f32402f9113debf55b168c7e9739a8890d51cf6a642f87d65549",
+   "owner_approval": "https://github.com/purushpsm147/EpistemicDB/pull/8#issuecomment-7331769835"
+  }
+ ],
+ "manifest_sha256": "23b81d5933ab211e6d883c18f40c903d852b4cc40bb84056edcef7f3eddf579d",
  "pilot": {
   "compression": {
    "assumed_min_ratio": 3,

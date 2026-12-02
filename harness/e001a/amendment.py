@@ -1,5 +1,6 @@
-"""Budget-only preregistration amendments (Order 003-R3). DRAFT TOOLING: nothing here
-changes the active manifest or the repository ledger by itself.
+"""Budget-only preregistration amendments (Order 003-R3). AMENDMENT_01 was ENACTED under
+Order 003-R5 (PR #8 comment 7345219643) by `enact_01`; the remaining tooling (apply/revert,
+diff check, migration, proposal builder) is kept so the enacted state stays re-verifiable.
 
 * `AMENDMENT_01` is the director-proposed budget redistribution (review 6143199344):
   B 3 h -> 10 h, F 10 h -> 0 h (dropped), stage caps sum 23.5 -> 20.5, plus
@@ -55,6 +56,16 @@ def apply_text(text, amendment=AMENDMENT_01):
         if text.count(old) != 1:
             raise AmendmentRefused(f"expected exactly one occurrence of {old!r}")
         text = text.replace(old, new)
+    return text
+
+
+def revert_text(text, amendment=AMENDMENT_01):
+    """Exact inverse of apply_text: reconstructs the pre-amendment manifest text from the
+    enacted manifest (used to re-verify OLD_SHA256_01 after enactment)."""
+    for old, new in amendment["text_edits"]:
+        if text.count(new) != 1:
+            raise AmendmentRefused(f"expected exactly one occurrence of {new!r}")
+        text = text.replace(new, old)
     return text
 
 
@@ -188,6 +199,65 @@ def apply_protocol_text(text):
             raise AmendmentRefused(f"protocol: expected exactly one occurrence of {old[:40]!r}")
         text = text.replace(old, new)
     return text
+
+
+def revert_protocol_text(text):
+    for old, new in PROTOCOL_12_2_EDITS:
+        if text.count(new) != 1:
+            raise AmendmentRefused(f"protocol: expected exactly one occurrence of {new[:40]!r}")
+        text = text.replace(new, old)
+    return text
+
+
+def pre_migration_ledger(enacted):
+    """The pre-migration ledger content reconstructed from an enacted ledger dict: the last
+    manifest_history record removed and the old hash restored (nothing else is ever changed
+    by migrate_ledger, which itself verifies that)."""
+    d = copy.deepcopy(enacted)
+    hist = d.get("manifest_history") or []
+    if not hist or hist[-1].get("new_manifest_sha256") != d.get("manifest_sha256"):
+        raise AmendmentRefused("ledger carries no migration record for its current manifest")
+    last = hist.pop()
+    d["manifest_sha256"] = last["old_manifest_sha256"]
+    if not hist:
+        d.pop("manifest_history")
+    return d
+
+
+def enact_01(repo_root):
+    """ENACT AMENDMENT_01 (Order 003-R5, PR #8 comment 7345219643). Precondition: the active
+    manifest is exactly OLD_SHA256_01. The amended manifest text is produced by apply_text and
+    must hash to NEW_SHA256_01; the repository ledger is migrated with the exact references
+    under the lock (migrate_ledger) BEFORE any active file is replaced, so a refusal changes
+    nothing; then the manifest and the protocol (section 12.2) are replaced atomically. All
+    three files are committed together by the operator. Not repeatable: a second call refuses
+    on the old-hash precondition."""
+    import os
+    import tempfile
+    from . import manifest as M
+    mpath = os.path.join(repo_root, "docs/research/e001a_manifest.yaml")
+    ppath = os.path.join(repo_root, PROTOCOL_PATH_REL)
+    lpath = os.path.join(repo_root, "harness/BUDGET_LEDGER.json")
+    old_m = M.load(mpath)
+    if old_m["_sha256"] != OLD_SHA256_01:
+        raise AmendmentRefused("active manifest is not the pre-amendment manifest; refusing (already enacted?)")
+    with open(mpath) as fh:
+        mnew = apply_text(fh.read())
+    with open(ppath) as fh:
+        pnew = apply_protocol_text(fh.read())
+    with tempfile.TemporaryDirectory() as d:
+        tmp = os.path.join(d, "e001a_manifest.yaml")
+        with open(tmp, "w") as fh:
+            fh.write(mnew)
+        new_m = M.load(tmp)
+    if new_m["_sha256"] != NEW_SHA256_01:
+        raise AmendmentRefused("amended manifest does not hash to NEW_SHA256_01")
+    hist = migrate_ledger(lpath, old_m, new_m, OWNER_APPROVAL_01, DIRECTOR_VERIFICATION_01)
+    for path, text in ((mpath, mnew), (ppath, pnew)):
+        with open(path + ".tmp", "w") as fh:
+            fh.write(text)
+        os.replace(path + ".tmp", path)
+    return {"old_manifest_sha256": OLD_SHA256_01, "new_manifest_sha256": NEW_SHA256_01, "migration": hist}
 
 
 def build_enacting_patch(repo_root, outdir):

@@ -10,7 +10,27 @@ from e001a.world import World, Timeline, Item, Request, cohort_grants, all_parti
 from e001a.engine import Engine  # noqa: E402
 from e001a import runner as R  # noqa: E402
 
-MANIFEST = M.load()
+MANIFEST = M.load()          # the ACTIVE (amended, E001A-AMENDMENT-01) manifest
+
+
+def _old_manifest():
+    """The exact pre-amendment manifest, reconstructed from the active text by the inverse
+    of the reviewed line edits; its SHA-256 must be OLD_SHA256_01 (verified in test_r3)."""
+    import atexit
+    import shutil
+    import tempfile
+    from e001a import amendment as AM
+    d = tempfile.mkdtemp(prefix="e001a-old-manifest-")
+    atexit.register(shutil.rmtree, d, True)
+    p = os.path.join(d, "e001a_manifest.yaml")
+    with open(M.DEFAULT_PATH) as fh:
+        text = AM.revert_text(fh.read())
+    with open(p, "w") as fh:
+        fh.write(text)
+    return M.load(p), p
+
+
+OLD_MANIFEST, OLD_MANIFEST_PATH = _old_manifest()
 
 
 def sup(cat, region, price, eligible=True):

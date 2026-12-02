@@ -8,7 +8,7 @@ import os
 import tempfile
 import unittest
 
-from util import make_world, run, sup, inv, MANIFEST, Item, R, tl
+from util import make_world, run, sup, inv, MANIFEST, OLD_MANIFEST, Item, R, tl
 from e001a import budget as B, calibrate, events as EV, smoke, world as W
 from e001a.engine import Engine, Ledger, Reader
 from e001a.world import Request
@@ -218,16 +218,22 @@ class Budget(unittest.TestCase):
 
     def test_projection_decisions(self):
         small = {"policy_s": 1e-9, "oracle_s": 1e-9, "auth_s": 1e-9}
-        self.assertTrue(all(v["decision"] == "ok" for v in B.project(MANIFEST, small).values()))
+        # enacted AMENDMENT_01: F has a 0 h cap and is reported as dropped, never "ok"
+        p_new = B.project(MANIFEST, small)
+        self.assertEqual(p_new["F_sweep"]["decision"], "F_dropped_by_amendment_01")
+        self.assertTrue(all(v["decision"] == "ok" for k, v in p_new.items() if k != "F_sweep"))
+        self.assertEqual(p_new["B_calibration"]["cap_s"], 36000.0)
+        # the F point-reduction logic itself, on the exact pre-amendment manifest (F cap 10 h)
+        self.assertTrue(all(v["decision"] == "ok" for v in B.project(OLD_MANIFEST, small).values()))
         big = {"policy_s": 1e-2, "oracle_s": 1e-3, "auth_s": 1e-5}
-        p = B.project(MANIFEST, big)
+        p = B.project(OLD_MANIFEST, big)
         self.assertTrue(p["C_dev_tuning"]["decision"].startswith("stop_before_stage"))
         self.assertTrue(p["D_heldout"]["decision"].startswith("stop_before_stage"))
         self.assertEqual(p["F_sweep"]["decision"], "drop_F_and_report")
         mid = {"policy_s": 6e-4, "oracle_s": 0.0, "auth_s": 0.0}    # F ≈ 20,880 s vs 36,000 s cap -> ok
-        self.assertEqual(B.project(MANIFEST, mid)["F_sweep"]["decision"], "ok")
+        self.assertEqual(B.project(OLD_MANIFEST, mid)["F_sweep"]["decision"], "ok")
         mid = {"policy_s": 1.4e-3, "oracle_s": 0.0, "auth_s": 0.0}  # F ≈ 48,720 s -> cut to >= 100 points
-        self.assertTrue(B.project(MANIFEST, mid)["F_sweep"]["decision"].startswith("reduce_points_to_1"))
+        self.assertTrue(B.project(OLD_MANIFEST, mid)["F_sweep"]["decision"].startswith("reduce_points_to_1"))
 
     def test_b_c_refused_without_passed_pilot(self):
         with tempfile.TemporaryDirectory() as d:

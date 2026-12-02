@@ -221,20 +221,58 @@ class Ledger:
             return dict(e)
 
 
-def trajectory(led, stage, cells_total, cap_s, planning_target_s=None, current_run_cpu=0.0, current_complete=True):
-    """Budget trajectory at a cell boundary (Order 003-R4): CPU used so far in the stage,
-    completed cells, mean per completed cell, linear projection to all cells, and an
-    ADVISORY flag when the projection exceeds the planning target. Advisory only: never a
-    stop criterion; the hard cap is enforced separately by StageRun."""
-    done = [e for e in led.d["entries"] if e["stage"] == stage]
-    used = sum(e["charged"] for e in done) + (current_run_cpu if current_complete else 0.0)
-    n = len(done) + (1 if current_complete else 0)
-    mean = used / n if n else 0.0
-    proj = mean * cells_total
-    return {"stage": stage, "cells_done": n, "cells_total": cells_total, "used_s": used, "mean_per_cell_s": mean,
-            "projected_total_s": proj, "hard_cap_s": cap_s, "planning_target_s": planning_target_s,
-            "advisory_over_planning_target": bool(planning_target_s is not None and proj > planning_target_s),
-            "projected_over_hard_cap": proj > cap_s, "note": "advisory report; not a stop criterion"}
+SUCCESS_OUTCOME = "ok"
+
+
+def trajectory(led, stage, cells_total, cap_s, planning_target_s=None, current_run_id=None):
+    """Budget trajectory at a cell boundary (Order 003-R4; corrected under Order 003-R5).
+    ADVISORY ONLY: never a stop criterion; the hard cap is enforced separately by StageRun.
+
+    * attempts: EVERY ledger entry of the stage (successful, failed, aborted/halted,
+      duplicate, legacy entries without an outcome, and the current run);
+    * unique successful cells: distinct `cell` ids among entries whose `outcome` is
+      SUCCESS_OUTCOME; a failed, aborted, outcome-less or repeated attempt never counts as a
+      completed cell;
+    * used_s: ALL charged CPU of the stage (failed and duplicate attempts included);
+    * mean per unique successful cell = used_s / unique successes (wasted attempts are
+      therefore carried into the projection, conservatively);
+    * an entry without its external (watchdog) charge is PROVISIONAL: its charge is the
+      internal estimate only and must be reconciled (charge-external) before the next cell,
+      which StageRun(require_reconciled_runs=True) enforces under the ledger lock."""
+    entries = [e for e in led.d["entries"] if e["stage"] == stage]
+    used = sum(e["charged"] for e in entries)
+    ok_cells, seen, dup, failed = [], set(), [], []
+    for e in entries:
+        if e.get("outcome") == SUCCESS_OUTCOME and e.get("cell") is not None:
+            if e["cell"] in seen:
+                dup.append(e["run_id"])
+            else:
+                seen.add(e["cell"])
+                ok_cells.append(e["cell"])
+        else:
+            failed.append(e["run_id"])
+    provisional = [e["run_id"] for e in entries if e.get("cpu_external") is None]
+    provisional_s = sum(e["charged"] for e in entries if e.get("cpu_external") is None)
+    n = len(ok_cells)
+    mean = used / n if n else None
+    proj = None if mean is None else used + mean * max(0, cells_total - n)
+    return {"stage": stage, "attempts": len(entries), "unique_successful_cells": n,
+            "successful_cell_ids": ok_cells, "duplicate_successful_attempts": dup,
+            "failed_or_aborted_attempts": failed, "cells_total": cells_total,
+            "used_s": used, "used_s_status": "provisional" if provisional else "reconciled",
+            "provisional_runs": provisional, "provisional_internal_estimate_s": provisional_s,
+            "current_run_id": current_run_id,
+            "current_run_charge_status": ("provisional (internal estimate; external watchdog charge pending)"
+                                          if current_run_id in provisional else
+                                          "reconciled" if current_run_id else None),
+            "reconciliation": "final external charge of every provisional run must be recorded "
+                              "(charge-external) before the next cell; enforced under the ledger lock",
+            "mean_per_successful_cell_s": mean, "projected_total_s": proj, "hard_cap_s": cap_s,
+            "planning_target_s": planning_target_s,
+            "advisory_over_planning_target": bool(planning_target_s is not None and proj is not None
+                                                  and proj > planning_target_s),
+            "projected_over_hard_cap": bool(proj is not None and proj > cap_s),
+            "note": "advisory report; not a stop criterion"}
 
 
 def require_reconciled(led):
@@ -347,6 +385,7 @@ class StageRun:
     def __init__(self, m, stage, out_dir, ledger_path=None, run_id=None, require_reconciled_runs=False):
         import time
         self.m, self.stage, self.out_dir = m, stage, out_dir
+        self._in_with = False
         os.makedirs(out_dir, exist_ok=True)
         path = ledger_path or LEDGER_PATH
         # lock FIRST (non-blocking: refuse parallel runs), THEN the authoritative read
@@ -392,8 +431,19 @@ class StageRun:
         return max(0.0, min(self.cap - self.used(), self.total_cap - self.base_total - self.run_cpu()))
 
     def _checkpoint(self):
+        """Every ledger write of a run happens while the run holds the ledger lock; a write
+        after release would overwrite concurrent charges with stale state, so it refuses."""
+        if getattr(self, "_lock", None) is None or self._lock.closed:
+            raise RuntimeError("StageRun ledger write after the lock was released (refused)")
         self.led.record(self.run_id, self.stage, self.run_cpu(), self.bytes)
         self.led.save()
+
+    def set_outcome(self, cell, outcome):
+        """Record which cell this execution worked on and how it ended (trajectory input).
+        Only SUCCESS_OUTCOME counts as a completed cell."""
+        e = self.led.entry(self.run_id)
+        e["cell"], e["outcome"] = cell, outcome
+        self._checkpoint()
 
     # -- enforcement: units of work call check(); children get an OS CPU limit of the
     # remaining budget (run_child); this process gets a SIGXCPU guard at the remaining
@@ -403,6 +453,7 @@ class StageRun:
         import signal
         global ACTIVE
         ACTIVE = self
+        self._in_with = True
         self._old_rl = resource.getrlimit(resource.RLIMIT_CPU)
 
         def on_xcpu(signum, frame):
@@ -430,15 +481,18 @@ class StageRun:
             if issubclass(et, BudgetExceeded):
                 self.led.d["halted"][self.stage] = why
             self.mark_incomplete(why)
+            self.led.entry(self.run_id)["outcome"] = "aborted"
             self._checkpoint()
         elif et is None:
             self._checkpoint()
-        self.release()
+        self.release()                       # only after the last ledger write
+        self._in_with = False
         return False
 
     def _halt(self, why, exc=BudgetExceeded):
         self.led.d["halted"][self.stage] = why
         self.mark_incomplete(why)
+        self.led.entry(self.run_id)["outcome"] = "aborted"
         self._checkpoint()
         raise exc(f"stage {self.stage} halted: {why}")
 
@@ -482,8 +536,12 @@ class StageRun:
             self._lock.close()
 
     def close(self):
+        """Final checkpoint. Order 003-R5: INSIDE a `with` block the lock is NOT released here;
+        it is held until the last write (__exit__'s final checkpoint), and __exit__ releases
+        it. Outside a `with` block (no later write follows) close() checkpoints and releases."""
         self._checkpoint()
-        self.release()
+        if not self._in_with:
+            self.release()
         return self.used()
 
 
@@ -523,7 +581,10 @@ def project(m, u):
     out = {}
     for st, proj in s.items():
         cap = stage_cap_seconds(m, st)
-        if st != "F_sweep":
+        if st == "F_sweep" and cap == 0:
+            out[st] = {"projected_s": proj, "cap_s": 0.0, "points": 0,
+                       "decision": "F_dropped_by_amendment_01"}
+        elif st != "F_sweep":
             dec = "ok" if proj <= cap else "stop_before_stage_director_decision"
             out[st] = {"projected_s": proj, "cap_s": cap, "decision": dec}
         else:

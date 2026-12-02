@@ -1,5 +1,11 @@
-"""Order 003-R3: budget-only amendment draft. Synthetic copies only: the active manifest
-and the repository ledger are never modified."""
+"""Order 003-R3/R4 amendment tooling, adapted under Order 003-R5 to the ENACTED state.
+
+AMENDMENT_01 is enacted: the active manifest is the amended one (NEW_SHA256_01) and the
+repository ledger is migrated. The migration-tool tests below therefore run on the EXACT
+pre-amendment state reconstructed from the enacted files (inverse line edits -> manifest
+with OLD_SHA256_01; enacted ledger minus its migration record -> pre-migration ledger,
+whose SHA-256 is pinned below), never by regenerating from the already amended manifest.
+Synthetic copies only: the active manifest and the repository ledger are never modified."""
 import hashlib
 import json
 import os
@@ -7,20 +13,36 @@ import shutil
 import tempfile
 import unittest
 
-from util import MANIFEST, tl
+from util import MANIFEST as NEW_ACTIVE, OLD_MANIFEST, tl
 from e001a import amendment as AM, budget as B, manifest as M
 
 OWNER = AM.OWNER_APPROVAL_01
 DIRECTOR = AM.DIRECTOR_VERIFICATION_01
+MANIFEST = OLD_MANIFEST            # the migration tests start from the exact pre-amendment manifest
+PRE_MIGRATION_LEDGER_SHA256 = "4b898da59a720467cbfd54e78d6ca9357f0847ceb5a79e535eb316131cfaf157"  # at ca8e95f
 
 
 def proposed(d):
-    with open(M.DEFAULT_PATH) as fh:
-        text = AM.apply_text(fh.read())
-    p = os.path.join(d, "manifest.proposed.yaml")
-    with open(p, "w") as fh:
-        fh.write(text)
-    return M.load(p), p
+    """The amended manifest = the ACTIVE manifest (copied, so tests may alter the copy)."""
+    p = os.path.join(d, "manifest.amended.yaml")
+    shutil.copy(M.DEFAULT_PATH, p)
+    m = M.load(p)
+    assert m["_sha256"] == AM.NEW_SHA256_01
+    return m, p
+
+
+def ledger_bytes(d):
+    return (json.dumps(d, indent=1, sort_keys=True)).encode()
+
+
+def pre_ledger(d, name="ledger.pre.json"):
+    """Write the exact pre-migration ledger reconstructed from the enacted repository ledger."""
+    with open(B.LEDGER_PATH) as fh:
+        pre = AM.pre_migration_ledger(json.load(fh))
+    p = os.path.join(d, name)
+    with open(p, "wb") as fh:
+        fh.write(ledger_bytes(pre))
+    return p
 
 
 class Amendment01(unittest.TestCase):
@@ -69,8 +91,7 @@ class Amendment01(unittest.TestCase):
     def test_migration_on_synthetic_ledger_copy(self):
         with tempfile.TemporaryDirectory() as d:
             new, _ = proposed(d)
-            lp = os.path.join(d, "ledger.copy.json")
-            shutil.copy(B.LEDGER_PATH, lp)
+            lp = pre_ledger(d, "ledger.copy.json")
             before = json.load(open(lp))["entries"]
             with self.assertRaises(AM.AmendmentRefused):
                 AM.migrate_ledger(lp, MANIFEST, new, "approved", DIRECTOR)          # no exact approval reference
@@ -219,8 +240,7 @@ class MigrationAuthority(unittest.TestCase):
     def test_wrong_same_repo_references_refused(self):
         with tempfile.TemporaryDirectory() as d:
             new, _ = proposed(d)
-            lp = os.path.join(d, "l.json")
-            shutil.copy(B.LEDGER_PATH, lp)
+            lp = pre_ledger(d, "l.json")
             for o, r in (("https://github.com/purushpsm147/EpistemicDB/issues/1#issuecomment-1", DIRECTOR),
                          (OWNER, "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-2"),
                          (OWNER, "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6143199344"),
@@ -234,16 +254,14 @@ class MigrationAuthority(unittest.TestCase):
             with open(p, "a") as fh:
                 fh.write("\n# trailing comment changes the hash only\n")
             new2 = M.load(p)
-            lp = os.path.join(d, "l.json")
-            shutil.copy(B.LEDGER_PATH, lp)
+            lp = pre_ledger(d, "l.json")
             with self.assertRaises(AM.AmendmentRefused):
                 AM.migrate_ledger(lp, MANIFEST, new2, OWNER, DIRECTOR)
 
     def test_pending_external_charge_refused_under_lock(self):
         with tempfile.TemporaryDirectory() as d:
             new, _ = proposed(d)
-            lp = os.path.join(d, "l.json")
-            shutil.copy(B.LEDGER_PATH, lp)
+            lp = pre_ledger(d, "l.json")
             B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=lp, run_id="pending").close()
             with self.assertRaises(AM.AmendmentRefused):
                 AM.migrate_ledger(lp, MANIFEST, new, OWNER, DIRECTOR)
@@ -254,8 +272,7 @@ class MigrationAuthority(unittest.TestCase):
     def test_all_other_ledger_fields_preserved(self):
         with tempfile.TemporaryDirectory() as d:
             new, _ = proposed(d)
-            lp = os.path.join(d, "l.json")
-            shutil.copy(B.LEDGER_PATH, lp)
+            lp = pre_ledger(d, "l.json")
             before = json.load(open(lp))
             AM.migrate_ledger(lp, MANIFEST, new, OWNER, DIRECTOR)
             after = json.load(open(lp))
@@ -270,27 +287,151 @@ class OwnerApprovalReference(unittest.TestCase):
         self.assertTrue(AM.REVIEW_RE.match(AM.OWNER_APPROVAL_01))
         with tempfile.TemporaryDirectory() as d:
             new, _ = proposed(d)
-            lp = os.path.join(d, "ledger.copy.json")
-            shutil.copy(B.LEDGER_PATH, lp)
+            lp = pre_ledger(d, "ledger.copy.json")
             with self.assertRaises(AM.AmendmentRefused):
                 AM.migrate_ledger(lp, MANIFEST, new, AM.OWNER_APPROVAL_01, None)     # director verification missing
 
 
 class Trajectory(unittest.TestCase):
-    def test_trajectory_advisory_only(self):
+    """Order 003-R5: attempted vs unique successful cells; all charged CPU; provisional
+    (unreconciled) charges labelled; failed/aborted/duplicate attempts never count as cells."""
+
+    def _led(self, d, rows):
+        p = tl(NEW_ACTIVE, d)
+        led = B.Ledger(NEW_ACTIVE, p)
+        for rid, cpu, cell, outcome, ext in rows:
+            e = led.record(rid, "B_calibration", cpu, 0)
+            if cell is not None:
+                e["cell"] = cell
+            if outcome is not None:
+                e["outcome"] = outcome
+            if ext is not None:
+                e["cpu_external"] = ext
+                e["charged"] = max(cpu, ext)
+        led.save()
+        return B.Ledger(NEW_ACTIVE, p)
+
+    def test_all_successful_reconciled(self):
         with tempfile.TemporaryDirectory() as d:
-            p = tl(MANIFEST, d)
-            led = B.Ledger(MANIFEST, p)
-            for i in range(3):
-                led.record(f"b{i}", "B_calibration", 2000.0, 0)
-            led.save()
-            t = B.trajectory(B.Ledger(MANIFEST, p), "B_calibration", 14, 36000.0, AM.PLANNING_TARGET_B_S_01,
-                             current_complete=False)
-            self.assertEqual((t["cells_done"], t["used_s"], t["mean_per_cell_s"]), (3, 6000.0, 2000.0))
+            led = self._led(d, [(f"b{i}", 2000.0, f"P0{i}", "ok", 2000.0) for i in range(1, 4)])
+            t = B.trajectory(led, "B_calibration", 14, 36000.0, AM.PLANNING_TARGET_B_S_01)
+            self.assertEqual((t["attempts"], t["unique_successful_cells"], t["used_s"]), (3, 3, 6000.0))
+            self.assertEqual(t["mean_per_successful_cell_s"], 2000.0)
             self.assertEqual(t["projected_total_s"], 28000.0)
             self.assertTrue(t["advisory_over_planning_target"])          # 28,000 > 25,200 (7 h): advisory
             self.assertFalse(t["projected_over_hard_cap"])
+            self.assertEqual(t["used_s_status"], "reconciled")
             self.assertIn("not a stop criterion", t["note"])
+
+    def test_failed_aborted_duplicate_and_legacy_attempts(self):
+        with tempfile.TemporaryDirectory() as d:
+            led = self._led(d, [
+                ("ok1", 2000.0, "P01", "ok", 2100.0),                      # external higher: 2100 charged
+                ("fail", 1500.0, "P02", "stop_oracle_disagreement", 1500.0),
+                ("abort", 700.0, "P02", "aborted", 800.0),
+                ("dup", 1900.0, "P01", "ok", 1900.0),                      # repeat of an already successful cell
+                ("legacy", 300.0, None, None, 300.0),                      # entry without outcome (e.g. crash)
+                ("ok2", 2400.0, "P03", "ok", 2400.0)])
+            t = B.trajectory(led, "B_calibration", 14, 36000.0, AM.PLANNING_TARGET_B_S_01)
+            self.assertEqual(t["attempts"], 6)
+            self.assertEqual(t["unique_successful_cells"], 2)
+            self.assertEqual(t["successful_cell_ids"], ["P01", "P03"])
+            self.assertEqual(t["duplicate_successful_attempts"], ["dup"])
+            self.assertEqual(sorted(t["failed_or_aborted_attempts"]), ["abort", "fail", "legacy"])
+            used = 2100 + 1500 + 800 + 1900 + 300 + 2400                   # ALL charged CPU
+            self.assertAlmostEqual(t["used_s"], used)
+            self.assertAlmostEqual(t["mean_per_successful_cell_s"], used / 2)
+            self.assertAlmostEqual(t["projected_total_s"], used + used / 2 * 12)
+            self.assertTrue(t["projected_over_hard_cap"])
+
+    def test_no_successful_cell_has_no_mean(self):
+        with tempfile.TemporaryDirectory() as d:
+            led = self._led(d, [("f", 900.0, "P01", "failed_r_mat_report_to_director", 900.0)])
+            t = B.trajectory(led, "B_calibration", 14, 36000.0, AM.PLANNING_TARGET_B_S_01)
+            self.assertEqual(t["unique_successful_cells"], 0)
+            self.assertIsNone(t["mean_per_successful_cell_s"])
+            self.assertIsNone(t["projected_total_s"])
+            self.assertEqual(t["used_s"], 900.0)
+
+    def test_current_run_provisional_until_reconciled_before_next_cell(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(NEW_ACTIVE, d)
+            with B.StageRun(NEW_ACTIVE, "B_calibration", d, ledger_path=p, run_id="cur") as sr:
+                sr.set_outcome("P07", "ok")
+                t = B.trajectory(sr.led, "B_calibration", 14, sr.cap, AM.planning_target(NEW_ACTIVE, "B_calibration"),
+                                 current_run_id=sr.run_id)
+            self.assertEqual(t["unique_successful_cells"], 1)
+            self.assertEqual(t["used_s_status"], "provisional")
+            self.assertEqual(t["provisional_runs"], ["cur"])
+            self.assertTrue(t["current_run_charge_status"].startswith("provisional"))
+            self.assertEqual(t["planning_target_s"], 25200.0)
+            with self.assertRaises(B.PreflightFailed):                      # next cell refused until reconciled
+                B.StageRun(NEW_ACTIVE, "B_calibration", d, ledger_path=p, run_id="next", require_reconciled_runs=True)
+            internal = B.Ledger(NEW_ACTIVE, p).entry("cur")["cpu_internal"]
+            B.Ledger(NEW_ACTIVE, p).charge_external("cur", internal + 5.0)
+            t2 = B.trajectory(B.Ledger(NEW_ACTIVE, p), "B_calibration", 14, 36000.0, current_run_id="cur")
+            self.assertEqual(t2["used_s_status"], "reconciled")
+            self.assertEqual(t2["current_run_charge_status"], "reconciled")
+            self.assertAlmostEqual(t2["used_s"], internal + 5.0)
+            B.StageRun(NEW_ACTIVE, "B_calibration", d, ledger_path=p, run_id="next", require_reconciled_runs=True).close()
+
+    def test_aborted_run_recorded_as_attempt_not_cell(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(NEW_ACTIVE, d)
+            with self.assertRaises(ValueError):
+                with B.StageRun(NEW_ACTIVE, "B_calibration", d, ledger_path=p, run_id="boom") as sr:
+                    sr.set_outcome("P07", "ok")
+                    raise ValueError("crash after the result")
+            led = B.Ledger(NEW_ACTIVE, p)
+            self.assertEqual(led.entry("boom")["outcome"], "aborted")
+            t = B.trajectory(led, "B_calibration", 14, 36000.0)
+            self.assertEqual((t["attempts"], t["unique_successful_cells"]), (1, 0))
+
+
+class StageRunLockLifetime(unittest.TestCase):
+    """Order 003-R5: close() inside `with` must not release the lock before __exit__'s final
+    checkpoint (observed CLI path); a concurrent charge can never be overwritten."""
+
+    def test_concurrent_charge_cannot_be_overwritten(self):
+        import subprocess
+        import sys
+        harness = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(NEW_ACTIVE, d)
+            led = B.Ledger(NEW_ACTIVE, p)
+            led.record("earlier", "A_pilot_smoke", 1.0, 0)
+            led.save()
+            prog = ("import sys; sys.path.insert(0, %r); from e001a import budget as B, manifest as M; "
+                    "B.Ledger(M.load(), %r).charge_external('earlier', 99.0, 'concurrent', timeout=%s)")
+            with B.StageRun(NEW_ACTIVE, "A_pilot_smoke", d, ledger_path=p, run_id="cli") as sr:
+                sr.close()                                                 # the CLI path that used to release
+                self.assertFalse(sr._lock.closed)                          # lock still held
+                r = subprocess.run([sys.executable, "-c", prog % (harness, p, "0.3")], capture_output=True, text=True)
+                self.assertNotEqual(r.returncode, 0)                       # concurrent charge must wait / refuse
+                self.assertIn("LedgerBusy", r.stderr)
+            self.assertTrue(sr._lock.closed)                               # released only after the last write
+            r = subprocess.run([sys.executable, "-c", prog % (harness, p, "5")], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            final = B.Ledger(NEW_ACTIVE, p)
+            self.assertEqual(final.entry("earlier")["cpu_external"], 99.0)  # not overwritten by stale state
+            self.assertEqual(final.entry("earlier")["charged"], 99.0)
+            self.assertIsNotNone(final.entry("cli"))
+
+    def test_write_after_release_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(NEW_ACTIVE, d)
+            sr = B.StageRun(NEW_ACTIVE, "A_pilot_smoke", d, ledger_path=p, run_id="x")
+            sr.close()                                                     # outside `with`: checkpoint + release
+            self.assertTrue(sr._lock.closed)
+            with self.assertRaises(RuntimeError):
+                sr._checkpoint()
+
+    def test_cli_has_no_close_inside_with(self):
+        import inspect
+        from e001a import cli
+        src = inspect.getsource(cli)
+        self.assertNotIn("sr.close()\n", src.replace("# no sr.close()", ""))
+
 
     def test_planning_target_only_under_enacted_manifest(self):
         self.assertIsNone(AM.planning_target(MANIFEST, "B_calibration"))   # active manifest: not enacted
@@ -301,18 +442,156 @@ class Trajectory(unittest.TestCase):
 
 
 class EnactingPatch(unittest.TestCase):
-    def test_proposal_artifacts_reproducible_and_inactive(self):
-        repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        committed = os.path.join(repo, "docs/research/amendments/AMENDMENT_01_ENACTING_PATCH_PROPOSAL")
+    """Proposal kept as historical evidence; validated against the ENACTED state (Order 003-R5)
+    by rebuilding it from the reconstructed exact pre-amendment state, not from the amended one."""
+    REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    COMMITTED = os.path.join(REPO, "docs/research/amendments/AMENDMENT_01_ENACTING_PATCH_PROPOSAL")
+
+    def _pre_state_root(self, d):
+        root = os.path.join(d, "pre")
+        for rel in ("docs/research", "harness"):
+            os.makedirs(os.path.join(root, rel))
+        with open(M.DEFAULT_PATH) as fh:
+            mtext = AM.revert_text(fh.read())
+        with open(os.path.join(self.REPO, AM.PROTOCOL_PATH_REL)) as fh:
+            ptext = AM.revert_protocol_text(fh.read())
+        with open(os.path.join(root, "docs/research/e001a_manifest.yaml"), "w") as fh:
+            fh.write(mtext)
+        with open(os.path.join(root, AM.PROTOCOL_PATH_REL), "w") as fh:
+            fh.write(ptext)
+        pre_ledger(os.path.join(root, "harness"), "BUDGET_LEDGER.json")
+        return root
+
+    def test_reconstructed_pre_state_is_exact(self):
         with tempfile.TemporaryDirectory() as d:
-            info = AM.build_enacting_patch(repo, d)
+            root = self._pre_state_root(d)
+            self.assertEqual(M.load(os.path.join(root, "docs/research/e001a_manifest.yaml"))["_sha256"], AM.OLD_SHA256_01)
+            with open(os.path.join(root, "harness/BUDGET_LEDGER.json"), "rb") as fh:
+                self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), PRE_MIGRATION_LEDGER_SHA256)
+
+    def test_proposal_rebuilt_from_pre_state_matches_committed_and_active(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._pre_state_root(d)
+            out = os.path.join(d, "out")
+            info = AM.build_enacting_patch(root, out)
             self.assertEqual(info["proposed_manifest_sha256"], AM.NEW_SHA256_01)
             for name in ("manifest.diff", "E001A_PROTOCOL.diff", "e001a_manifest.PROPOSED.yaml",
                          "BUDGET_LEDGER.migrated.PROPOSED.json"):
-                with open(os.path.join(d, name)) as a, open(os.path.join(committed, name)) as b:
-                    self.assertEqual(a.read(), b.read(), name)
-        diff = open(os.path.join(committed, "manifest.diff")).read()
+                with open(os.path.join(out, name), "rb") as a, open(os.path.join(self.COMMITTED, name), "rb") as b:
+                    self.assertEqual(a.read(), b.read(), name)                       # historical proposal intact
+        # enacted active files are byte-identical to the reviewed proposal
+        for active, prop in ((M.DEFAULT_PATH, "e001a_manifest.PROPOSED.yaml"),
+                             (B.LEDGER_PATH, "BUDGET_LEDGER.migrated.PROPOSED.json")):
+            with open(active, "rb") as a, open(os.path.join(self.COMMITTED, prop), "rb") as b:
+                self.assertEqual(a.read(), b.read(), active)
+        diff = open(os.path.join(self.COMMITTED, "manifest.diff")).read()
         changed = [l for l in diff.splitlines() if l.startswith(("+", "-")) and not l.startswith(("+++", "---"))]
         self.assertEqual(len([l for l in changed if l.startswith("-")]), 3)
         self.assertEqual(len([l for l in changed if l.startswith("+")]), 4)
-        self.assertEqual(json.load(open(B.LEDGER_PATH))["manifest_sha256"], AM.OLD_SHA256_01)   # active ledger not rebound
+
+
+class Enacted(unittest.TestCase):
+    """Order 003-R5: AMENDMENT_01 enacted; exact scope, preserved evidence, gates closed."""
+
+    def test_active_manifest_is_amended_and_budget_only(self):
+        self.assertEqual(NEW_ACTIVE["_sha256"], AM.NEW_SHA256_01)
+        self.assertEqual(OLD_MANIFEST["_sha256"], AM.OLD_SHA256_01)
+        self.assertEqual(M.check(NEW_ACTIVE), [])
+        self.assertTrue(AM.budget_only_diff(OLD_MANIFEST, NEW_ACTIVE))          # exactly the four fields
+        self.assertEqual(B.stage_cap_seconds(NEW_ACTIVE, "B_calibration"), 36000.0)
+        self.assertEqual(B.stage_cap_seconds(NEW_ACTIVE, "F_sweep"), 0.0)
+        self.assertEqual(AM.planning_target(NEW_ACTIVE, "B_calibration"), 25200.0)
+
+    def test_active_protocol_section_12_2_patched(self):
+        p = os.path.join(EnactingPatch.REPO, AM.PROTOCOL_PATH_REL)
+        text = open(p).read()
+        for old, new in AM.PROTOCOL_12_2_EDITS:
+            self.assertEqual(text.count(new), 1)
+            self.assertNotIn(old, text)
+        self.assertEqual(AM.apply_protocol_text(AM.revert_protocol_text(text)), text)
+
+    def test_repository_ledger_migrated_with_exact_references(self):
+        d = json.load(open(B.LEDGER_PATH))
+        self.assertEqual(d["manifest_sha256"], AM.NEW_SHA256_01)
+        self.assertEqual(len(d["manifest_history"]), 1)
+        h = d["manifest_history"][0]
+        self.assertEqual(h, {"old_manifest_sha256": AM.OLD_SHA256_01, "new_manifest_sha256": AM.NEW_SHA256_01,
+                             "amendment": "E001A-AMENDMENT-01-BUDGET", "owner_approval": OWNER,
+                             "director_verification": DIRECTOR, "charged_cpu_s_at_migration": 193.52109,
+                             "entries_carried": 4})
+        self.assertEqual([e["run_id"] for e in d["entries"]],
+                         ["stageA_2026-12-01", "profiling-003R-P1", "profiling-003R-P2", "profiling-003R2-Q1"])
+        self.assertTrue(all(e["cpu_external"] is not None for e in d["entries"]))
+        self.assertAlmostEqual(sum(e["charged"] for e in d["entries"]), 193.52109, places=5)
+        self.assertFalse(d["pilot"]["passed"])                                   # original FAIL preserved
+        led = B.Ledger(NEW_ACTIVE)                                               # opens under the amended manifest
+        self.assertAlmostEqual(led.used("A_pilot_smoke"), 193.52109, places=5)
+        with self.assertRaises(B.BudgetExceeded):
+            B.Ledger(OLD_MANIFEST)                                               # old manifest no longer binds
+
+    def test_enactment_not_repeatable(self):
+        with self.assertRaises(AM.AmendmentRefused):
+            AM.enact_01(EnactingPatch.REPO)                                      # refuses before touching anything
+
+    def test_enact_01_on_reconstructed_pre_state(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = EnactingPatch()._pre_state_root(d)
+            r = AM.enact_01(root)
+            self.assertEqual(r["new_manifest_sha256"], AM.NEW_SHA256_01)
+            for rel, active in (("docs/research/e001a_manifest.yaml", M.DEFAULT_PATH),
+                                (AM.PROTOCOL_PATH_REL, os.path.join(EnactingPatch.REPO, AM.PROTOCOL_PATH_REL)),
+                                ("harness/BUDGET_LEDGER.json", B.LEDGER_PATH)):
+                with open(os.path.join(root, rel), "rb") as a, open(active, "rb") as b:
+                    self.assertEqual(a.read(), b.read(), rel)
+
+    def test_enact_01_refusal_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = EnactingPatch()._pre_state_root(d)
+            lp = os.path.join(root, "harness/BUDGET_LEDGER.json")
+            led = B.Ledger(OLD_MANIFEST, lp)
+            led.record("pending", "A_pilot_smoke", 1.0, 0)                       # unreconciled -> refusal
+            led.save()
+            snap = {rel: open(os.path.join(root, rel), "rb").read() for rel in
+                    ("docs/research/e001a_manifest.yaml", AM.PROTOCOL_PATH_REL, "harness/BUDGET_LEDGER.json")}
+            with self.assertRaises(AM.AmendmentRefused):
+                AM.enact_01(root)
+            for rel, data in snap.items():
+                self.assertEqual(open(os.path.join(root, rel), "rb").read(), data, rel)
+
+    def test_all_gates_closed_and_no_active_readiness(self):
+        from e001a import gates as GT, readiness as RD
+        g = json.load(open(os.path.join(os.path.dirname(B.LEDGER_PATH), "STAGE_GATES.json")))
+        for st in ("A_pilot_smoke", "B_calibration", "C_dev_tuning", "D_heldout", "F_sweep"):
+            self.assertIs(g[st]["open"], False)
+            with self.assertRaises(GT.GateClosed):
+                GT.require(st, NEW_ACTIVE["_sha256"])
+        self.assertFalse(os.path.exists(RD.READINESS_PATH))
+        with self.assertRaises(RD.ReadinessRefused):
+            RD.require("B_calibration", NEW_ACTIVE)
+
+
+class InactiveReadinessProposalB(unittest.TestCase):
+    """Order 003-R5: inactive B readiness proposal bound to the amended manifest and code."""
+    PATH = os.path.join(os.path.dirname(B.LEDGER_PATH), "readiness_proposals", "READINESS_B_PROPOSAL.json")
+
+    def test_proposal_bindings_and_inactive(self):
+        from e001a import readiness as RD
+        rec = json.load(open(self.PATH))["B_calibration"]
+        self.assertEqual(rec["status"], "proposed_inactive_requires_director_approval")
+        self.assertEqual(rec["manifest_sha256"], AM.NEW_SHA256_01)
+        self.assertEqual(rec["conservative_projection_s"], 24591)
+        self.assertEqual(rec["cap_s"], 36000)
+        self.assertLessEqual(rec["conservative_projection_s"], B.stage_cap_seconds(NEW_ACTIVE, "B_calibration"))
+        self.assertEqual(rec["references"]["original_stage_a_run"], "stageA_2026-12-01")
+        self.assertEqual(rec["references"]["original_stage_a_result"], "FAIL")
+        self.assertEqual(rec["references"]["supplementary_check"], "S1_detector_sensitivity_fixture")
+        self.assertIsNone(rec["review_id"])
+        self.assertIsNone(rec["authorized_by"])
+        self.assertFalse(os.path.exists(RD.READINESS_PATH))
+        with self.assertRaises(RD.ReadinessRefused):                         # never usable as is
+            RD.require("B_calibration", NEW_ACTIVE, path=self.PATH)
+
+    def test_code_binding_matches_current_sources(self):
+        from e001a import readiness as RD
+        rec = json.load(open(self.PATH))["B_calibration"]
+        self.assertEqual(rec["code_sha256"], RD.code_sha256())

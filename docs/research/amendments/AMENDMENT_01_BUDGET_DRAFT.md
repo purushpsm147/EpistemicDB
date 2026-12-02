@@ -1,4 +1,10 @@
-# E001A-AMENDMENT-01: budget-only redistribution (OWNER-APPROVED; DIRECTOR-APPROVED IN SUBSTANCE; NOT ENACTED)
+# E001A-AMENDMENT-01: budget-only redistribution (ENACTED under Order 003-R5)
+
+> **ENACTED** under Director Order 003-R5 ([PR #8 comment 7345219643](https://github.com/purushpsm147/EpistemicDB/pull/8#issuecomment-7345219643)).
+> - The active manifest is now SHA-256 `23b81d5933ab211e6d883c18f40c903d852b4cc40bb84056edcef7f3eddf579d`.
+> - Protocol §12.2 is patched, and the repository ledger is migrated with the exact references (`manifest_history`).
+> - The enactment authorizes **no execution**: every gate is closed; B readiness and execution, G03, merge, held-out and sweep remain unapproved.
+> - The text below is preserved unchanged as the historical draft.
 
 **Status:** draft proposal, prepared under Director Order 003-R3 ([review 6143199344](https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6143199344)).
 

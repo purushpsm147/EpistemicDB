@@ -20,6 +20,13 @@ Guards (Order 003-R8):
 5. reporting: D2 (r_mat = 0) is a CONTRAST, not a proven minimum; E1-E3 are diagnostic
    thresholds; per point both the ratio of totals and the world mean, and the joint band
    status, are reported. No impossibility or amendment-eligibility inference is made here.
+Durability (Order 003-R9): after EVERY completed world the full raw progress (point, world
+index, raw counts, strata) is written ATOMICALLY (temp file + os.replace) to
+P01_diagnostic_progress.json under the local and global caps, so an external kill keeps the
+last valid checkpoint. A final P01_diagnostic_result.json exists only if the run reached its
+own end (complete or a caught stop); its absence with a progress file means external
+termination or an uncaught failure. The output directory must be fresh (only controls/ with
+the watchdog's run-id file may pre-exist); control files are charged up front.
 The run charges the canonical ledger (stage B_calibration, within the remaining B cap; the
 reserve and unallocated hours are never used) and never writes calibrated_rates."""
 import contextlib
@@ -43,6 +50,11 @@ WORLD_INDICES = (0, 1, 2, 3, 4)
 POP_TIERS = ((1, 10), (11, 50), (51, 10 ** 9))
 BANDS = {"p_material": (0.04, 0.06), "p_immaterial": (0.40, 0.60)}     # P01 targets ±20% (inclusive)
 FAILURE_META_RESERVE = 16384           # local bytes reserved for failure metadata
+CONTROL_RESERVE = 16384                # local bytes reserved (and charged up front) for watchdog/control files
+PROGRESS_NAME = "P01_diagnostic_progress.json"
+RESULT_NAME = "P01_diagnostic_result.json"
+CONTROLS_DIR = "controls"
+WATCHDOG_REPORT = "watchdog.json"
 GATES_REL = "harness/STAGE_GATES.json"
 ALLOWED_DIRTY = {"harness/BUDGET_LEDGER.json.lock"}
 
@@ -170,6 +182,49 @@ def diag_preflight(plan, env=None):
     return True
 
 
+def check_out_dir(out_dir):
+    """Fresh dedicated output directory: it must not exist, or contain only controls/ holding
+    only the watchdog's run-id file (written by e001a.watchdog before the child starts)."""
+    if not os.path.exists(out_dir):
+        return True
+    extra = [x for x in os.listdir(out_dir) if x != CONTROLS_DIR]
+    ctl = os.path.join(out_dir, CONTROLS_DIR)
+    ctl_files = os.listdir(ctl) if os.path.isdir(ctl) else []
+    if extra or [f for f in ctl_files if f != WATCHDOG_REPORT + ".runid"]:
+        raise DiagnosticRefused(f"output directory {out_dir} is not fresh (no reuse of an output directory)")
+    return True
+
+
+def preflight_before_entry(plan, out_dir, m, ledger_path, env=None):
+    """Everything that can refuse WITHOUT a ledger entry, run before DiagRun creates one:
+    fresh output directory, watchdog report inside <out>/controls/, exact external controls
+    (diag_preflight) and budget.preflight against min(B remaining, run cap). Single use is
+    re-checked under the ledger lock inside DiagRun."""
+    env = os.environ if env is None else env
+    check_out_dir(out_dir)
+    rf = env.get("E001A_RUN_ID_FILE", "")
+    want = os.path.join(os.path.abspath(out_dir), CONTROLS_DIR, WATCHDOG_REPORT + ".runid")
+    if os.path.abspath(rf) != want:
+        raise DiagnosticRefused(f"watchdog report must be {CONTROLS_DIR}/{WATCHDOG_REPORT} inside the output directory")
+    diag_preflight(plan, env)
+    led = B.Ledger(m, ledger_path)
+    rem = min(B.stage_cap_seconds(m, "B_calibration") - led.used("B_calibration"), float(plan["cpu_cap_s"]))
+    try:
+        B.preflight("B_calibration", rem, env=env, out_dir=os.path.dirname(os.path.abspath(out_dir)))
+    except B.PreflightFailed as e:
+        raise DiagnosticRefused(f"preflight: {e}") from None
+    return True
+
+
+def write_progress(sr, points, last):
+    """Bounded atomic checkpoint of every completed world so far (raw counts and strata)."""
+    data = json.dumps({"status": "in_progress_checkpoint", "last_completed": last,
+                       "note": "no final result file next to this checkpoint => external termination or "
+                               "uncaught failure; points without a final result are unfinished",
+                       "points": points}, indent=1, sort_keys=True, default=str).encode()
+    sr.write_atomic(os.path.join(sr.out_dir, PROGRESS_NAME), data)
+
+
 @contextlib.contextmanager
 def event_limit(n):
     old = World.EVENT_LIMIT
@@ -197,6 +252,9 @@ class DiagRun(B.StageRun):
     def __init__(self, m, out_dir, cap_s, artifact_cap, authorized_by, **kw):
         self.diag_cap, self.local_cap, self.local_bytes = float(cap_s), int(artifact_cap), 0
         super().__init__(m, "B_calibration", out_dir, precheck=single_use(authorized_by), **kw)
+        # explicit bounded accounting of the externally written watchdog/control files
+        self.bytes += CONTROL_RESERVE
+        self.local_bytes += CONTROL_RESERVE
         e = self.led.entry(self.run_id)
         e.update(cell=LABEL, authority=authorized_by, outcome="diagnostic_started")
         self._checkpoint()
@@ -218,12 +276,36 @@ class DiagRun(B.StageRun):
             raise DiagnosticCapReached(f"diagnostic run cap {self.diag_cap:.0f}s reached")
         super().check()
 
-    def write(self, path, data: bytes):
+    def _local_ok(self, path, data):
         prev = os.path.getsize(path) if os.path.exists(path) else 0
         if self.local_bytes - prev + len(data) > self.local_cap - FAILURE_META_RESERVE:
             raise DiagnosticArtifactCap(f"local artifact cap {self.local_cap} bytes (minus failure reserve) reached")
+        return prev
+
+    def write(self, path, data: bytes):
+        prev = self._local_ok(path, data)
         super().write(path, data)
         self.local_bytes += len(data) - prev
+
+    def write_atomic(self, path, data: bytes):
+        """Atomic replace (temp file + os.replace) with the same local and global cap checks
+        and accounting as write(); a reader never sees a torn file, and an interruption leaves
+        the previous complete version in place."""
+        prev = self._local_ok(path, data)
+        cap = B.artifact_cap_bytes(self.m) - B.RESERVE_ARTIFACT_BYTES
+        if self.base_bytes + self.bytes - prev + len(data) > cap:
+            self._halt("artifact cap (minus reserve) would be exceeded", B.ArtifactCapExceeded)
+        tmp = path + ".tmp"
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+        self.bytes += len(data) - prev
+        self.local_bytes += len(data) - prev
+        if path not in self.written:
+            self.written.append(path)
+        self._checkpoint()
 
     def mark_incomplete(self, why):
         p = os.path.join(self.out_dir, f"{self.stage}.INCOMPLETE.json")
@@ -333,10 +415,12 @@ def summarize(points):
     for pid, _, _, _ in GRID:
         res = points.get(pid)
         worlds = res["worlds"] if res else []
-        complete = bool(res) and len(worlds) == len(WORLD_INDICES) and not res.get("incomplete")
+        zero = [x.get("world_index") for x in worlds if x["totals"]["intervals"] <= 0]
+        complete = (bool(res) and len(worlds) == len(WORLD_INDICES) and not res.get("incomplete")
+                    and not zero)          # every world must have a non-zero interval denominator
         tot = {k: sum(x["totals"][k] for x in worlds) for k in ("intervals", "material", "immaterial")}
         row = {"evaluated": bool(res), "complete": complete, "worlds_done": len(worlds),
-               "incomplete_reason": (res or {}).get("incomplete"), "totals": tot}
+               "zero_interval_worlds": zero, "incomplete_reason": (res or {}).get("incomplete"), "totals": tot}
         for key, num in (("p_material", "material"), ("p_immaterial", "immaterial")):
             per = [x["totals"][num] / x["totals"]["intervals"] for x in worlds if x["totals"]["intervals"] > 0]
             ratio = tot[num] / tot["intervals"] if tot["intervals"] else None
@@ -375,6 +459,9 @@ def run_diagnostic(m, sr, plan, points, measure=measure_strata, gen=generate):
             x = measure(w, m)
             x["world_index"] = i
             res["worlds"].append(x)
+            if i == WORLD_INDICES[-1]:
+                res["incomplete"] = None
+            write_progress(sr, points, {"point": pid, "world_index": i})
         res["incomplete"] = None
         sr.check()
     return points

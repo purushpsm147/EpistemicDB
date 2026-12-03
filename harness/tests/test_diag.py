@@ -164,7 +164,7 @@ class SingleUseAndCaps(unittest.TestCase):
     def test_local_artifact_cap_includes_failure_metadata(self):
         with tempfile.TemporaryDirectory() as d:
             p = tl(MANIFEST, d)
-            cap = D.FAILURE_META_RESERVE + 10_000
+            cap = D.FAILURE_META_RESERVE + D.CONTROL_RESERVE + 10_000
             with self.assertRaises(D.DiagnosticArtifactCap):
                 with self._run(d, p, art=cap) as sr:
                     sr.write(os.path.join(d, "a.json"), b"x" * 6000)
@@ -240,6 +240,127 @@ class EventBound(unittest.TestCase):
         self.assertIsNone(World.EVENT_LIMIT)
 
 
+class Durability(unittest.TestCase):
+    """Order 003-R9: per-world atomic progress; interruption keeps the last valid checkpoint."""
+
+    class Killed(BaseException):            # stands in for an external SIGKILL/SIGTERM-style stop
+        pass
+
+    def _fakes(self, die_at=None, exc=None):
+        n = [0]
+
+        def gen(m, cell, split, i, salt, rates=None, base_cache=None):
+            n[0] += 1
+            if die_at is not None and n[0] == die_at:
+                raise exc
+            return ("w", i)
+
+        def measure(w, m):
+            return Summaries.world(w[1])
+        return gen, measure
+
+    def _progress(self, d):
+        return json.load(open(os.path.join(d, D.PROGRESS_NAME)))
+
+    def test_external_interruption_after_one_world_keeps_checkpoint(self):
+        gen, measure = self._fakes(die_at=2, exc=self.Killed())
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            out = os.path.join(d, "out")
+            with self.assertRaises(self.Killed):
+                with D.DiagRun(MANIFEST, out, 600, 1_000_000, URL, ledger_path=p, run_id="k") as sr:
+                    D.run_diagnostic(MANIFEST, sr, D.load_plan(), {}, measure=measure, gen=gen)
+            prog = self._progress(out)
+            self.assertEqual(prog["status"], "in_progress_checkpoint")
+            self.assertEqual(prog["last_completed"], {"point": "D1", "world_index": 0})
+            self.assertEqual(len(prog["points"]["D1"]["worlds"]), 1)
+            self.assertEqual(prog["points"]["D1"]["worlds"][0]["totals"]["intervals"], 100)
+            self.assertTrue(prog["points"]["D1"]["incomplete"])
+            self.assertFalse(os.path.exists(os.path.join(out, D.RESULT_NAME)))     # distinguishes termination
+            self.assertFalse(os.path.exists(os.path.join(out, D.PROGRESS_NAME + ".tmp")))
+            s = D.summarize(prog["points"])
+            self.assertEqual(s["diagnostic_thresholds"]["E1_p_immaterial_D1_ge_0.40"], "not_evaluated")
+            led = B.Ledger(MANIFEST, p)
+            e = led.entry("k")
+            self.assertGreaterEqual(e["bytes"], D.CONTROL_RESERVE + os.path.getsize(os.path.join(out, D.PROGRESS_NAME)))
+
+    def test_artifact_and_budget_exceptions_keep_checkpoint(self):
+        for exc in (D.DiagnosticArtifactCap("x"), B.BudgetExceeded("child budget")):
+            gen, measure = self._fakes(die_at=3, exc=exc)
+            with tempfile.TemporaryDirectory() as d:
+                p = tl(MANIFEST, d)
+                out = os.path.join(d, "out")
+                with self.assertRaises(type(exc)):
+                    with D.DiagRun(MANIFEST, out, 600, 1_000_000, URL, ledger_path=p, run_id="x") as sr:
+                        D.run_diagnostic(MANIFEST, sr, D.load_plan(), {}, measure=measure, gen=gen)
+                prog = self._progress(out)
+                self.assertEqual(prog["last_completed"], {"point": "D1", "world_index": 1})
+                self.assertEqual(len(prog["points"]["D1"]["worlds"]), 2)
+
+    def test_progress_bounded_by_local_cap_and_accounted(self):
+        gen, measure = self._fakes()
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            out = os.path.join(d, "out")
+            small = D.FAILURE_META_RESERVE + D.CONTROL_RESERVE + 3000            # room for ~2 checkpoints only
+            with self.assertRaises(D.DiagnosticArtifactCap):
+                with D.DiagRun(MANIFEST, out, 600, small, URL, ledger_path=p, run_id="c") as sr:
+                    D.run_diagnostic(MANIFEST, sr, D.load_plan(), {}, measure=measure, gen=gen)
+            self.assertLessEqual(sr.local_bytes, small)
+            self.assertTrue(os.path.exists(os.path.join(out, D.PROGRESS_NAME)))  # last valid checkpoint kept
+            json.load(open(os.path.join(out, D.PROGRESS_NAME)))                 # never torn
+
+    def test_complete_run_progress_marks_points_complete(self):
+        gen, measure = self._fakes()
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            out = os.path.join(d, "out")
+            pts = {}
+            with D.DiagRun(MANIFEST, out, 600, 1_000_000, URL, ledger_path=p, run_id="ok") as sr:
+                D.run_diagnostic(MANIFEST, sr, D.load_plan(), pts, measure=measure, gen=gen)
+            prog = self._progress(out)
+            self.assertEqual(prog["last_completed"], {"point": "D5", "world_index": 4})
+            self.assertTrue(all(prog["points"][pid]["incomplete"] is None for pid in prog["points"]))
+
+
+class FreshOutputAndPreflightOrder(unittest.TestCase):
+    def test_fresh_output_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertTrue(D.check_out_dir(os.path.join(d, "new")))
+            ok = os.path.join(d, "ok")
+            os.makedirs(os.path.join(ok, D.CONTROLS_DIR))
+            open(os.path.join(ok, D.CONTROLS_DIR, D.WATCHDOG_REPORT + ".runid"), "w").close()
+            self.assertTrue(D.check_out_dir(ok))
+            for extra in (("x.json",), (D.CONTROLS_DIR, "other.txt")):
+                bad = os.path.join(d, "bad" + str(len(extra)))
+                os.makedirs(os.path.join(bad, D.CONTROLS_DIR))
+                open(os.path.join(bad, *extra), "w").close()
+                with self.assertRaises(D.DiagnosticRefused):
+                    D.check_out_dir(bad)
+
+    def test_preflight_refusals_create_no_ledger_entry(self):
+        plan = D.load_plan()
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            out = os.path.join(d, "out")
+            before = open(p, "rb").read()
+            good_rf = os.path.join(out, D.CONTROLS_DIR, D.WATCHDOG_REPORT + ".runid")
+            base = {"E001A_WATCHDOG_WALL_S": "540", "E001A_WATCHDOG_GRACE_S": "5", "E001A_WATCHDOG_PID": "1",
+                    "E001A_RUN_ID_FILE": good_rf}
+            for env in ({}, dict(base, E001A_RUN_ID_FILE=os.path.join(d, "elsewhere.runid")),
+                        dict(base, E001A_WATCHDOG_WALL_S="600"), base):   # base: not the watchdog's child here
+                with self.assertRaises(D.DiagnosticRefused, msg=env):
+                    D.preflight_before_entry(plan, out, MANIFEST, p, env=env)
+            self.assertEqual(open(p, "rb").read(), before)                      # ledger untouched
+            self.assertFalse(os.path.exists(out))
+
+    def test_cli_runs_preflight_before_ledger_entry(self):
+        import inspect
+        from e001a import cli
+        src = inspect.getsource(cli.cmd_diagnose_p01)
+        self.assertLess(src.index("preflight_before_entry"), src.index("DiagRun("))
+
+
 class Summaries(unittest.TestCase):
     @staticmethod
     def world(i, mat=5, imm=42, n=100):
@@ -277,6 +398,17 @@ class Summaries(unittest.TestCase):
         self.assertEqual(s["diagnostic_thresholds"]["E1_p_immaterial_D1_ge_0.40"], "supported")
         self.assertIn("contrast", s["limits"])
         self.assertIn("no amendment eligibility", s["limits"])
+
+    def test_zero_denominator_world_blocks_classification(self):
+        worlds = [self.world(i, mat=5, imm=45, n=100) for i in D.WORLD_INDICES]
+        worlds[3] = self.world(3, mat=0, imm=0, n=0)                            # zero intervals in one world
+        pts = {pid: {"rates": {}, "worlds": [dict(w) for w in worlds], "incomplete": None} for pid, *_ in D.GRID}
+        s = D.summarize(pts)
+        row = s["per_point"]["D1"]
+        self.assertFalse(row["complete"])
+        self.assertEqual(row["zero_interval_worlds"], [3])
+        self.assertEqual(row["p_immaterial"]["world"]["n"], 4)
+        self.assertEqual(set(s["diagnostic_thresholds"].values()), {"not_evaluated"})
 
     def test_classify(self):
         self.assertEqual(D.classify({"ci95": [0.41, 0.45]}, 0.40, "ge"), "supported")

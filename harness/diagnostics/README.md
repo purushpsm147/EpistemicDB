@@ -1,4 +1,4 @@
-# P01 reachability diagnostic: PLAN (proposal only; Orders 003-R7/R8, reviews 6164500255 / 6164596925)
+# P01 reachability diagnostic: PLAN (proposal only; Orders 003-R7/R8/R9, reviews 6164500255 / 6164596925 / 6171595262)
 
 **Status: PROPOSED, NOT AUTHORIZED.** This is an **exploratory diagnostic design, not a confirmatory study** (director, R8). Nothing in this directory has been run. No world was generated under R7, no CPU was charged, and no gate was opened.
 - **Machine-readable plan:** `P01_REACHABILITY_PLAN.json`. Its SHA-256 is bound by the runner.
@@ -115,6 +115,13 @@ The total estimate is about 200–350 CPU-s, including about 5 s of start-up and
 
   There are no reruns, retries or points outside the grid. Partial results are written and labelled.
 - **Evidence preservation:** a separate output directory (proposed `harness/artifacts/diagnostic_P01_<date>/`). The Stage A FAIL, the Stage B STOP, the ledger prefix and the archived activation records are unchanged.
+
+## 5a. Evidence durability and refusal order (Order 003-R9)
+- **Per-world checkpoint:** after **every completed world**, the runner atomically rewrites `P01_diagnostic_progress.json` (temp file, fsync, `os.replace`). It holds every completed world so far: point id, world index, raw counts, floors, strata and event count, plus `last_completed`. The writes count against the local cap (with failure-metadata and control reserves) and the global cumulative cap, and are checkpointed into the ledger entry's bytes.
+- **Interruption:** an external watchdog kill, a child budget exception, an artifact-cap exception or any uncaught error leaves the **last valid checkpoint**, never a torn file. `P01_diagnostic_result.json` is written only when the run reaches its own end (complete, or a caught stop). *Progress file without a result file* therefore means external termination or an uncaught failure. Unfinished points stay marked incomplete, and their thresholds are not evaluated.
+- **Zero denominators:** a point is complete only if all 5 worlds were measured **and every world has at least one interval**. Zero-interval worlds are listed (`zero_interval_worlds`), and such a point is never classified.
+- **Fresh output directory:** `--out` must not exist, or may contain only `controls/watchdog.json.runid`, which the watchdog writes before the child starts. The watchdog report must be `<out>/controls/watchdog.json`. Its bytes and the run-id file are charged up front through a fixed 16 KB control reserve, in both local and ledger accounting.
+- **Refusal order:** the authority checks, the fresh output directory, the watchdog-report location, the exact external controls and `budget.preflight` all run **before** the run's ledger entry is created (`preflight_before_entry`). A refusal there leaves the ledger untouched. Single use is still enforced under the ledger lock when the entry is created.
 
 ## 6. Static amendment and stop decision matrix (R8; director decides; no implementation)
 | Situation | Evidence status | Admissible next decisions | Not admissible |

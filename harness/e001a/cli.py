@@ -157,11 +157,11 @@ def cmd_diagnose_p01(a, m):
     from . import diagnostic as D
     plan, g = D.require_authority(m)                  # binding + exclusive gates + activation commit
     _gated_ledger(a, m)
+    D.preflight_before_entry(plan, a.out, m, a.ledger)   # refusals here create no ledger entry
     points, status = {}, "diagnostic_complete"
     with D.DiagRun(m, a.out, plan["cpu_cap_s"], plan["artifact_cap_bytes"], g["authorized_by"],
                    ledger_path=a.ledger, require_reconciled_runs=True) as sr:
-        D.diag_preflight(plan)
-        B.preflight("B_calibration", sr.remaining(), out_dir=a.out)
+        B.preflight("B_calibration", sr.remaining(), out_dir=a.out)   # re-check under the run
         try:
             D.run_diagnostic(m, sr, plan, points)
         except (D.DiagnosticCapReached, D.DiagnosticRefused, R.OracleDisagreement) as e:
@@ -169,7 +169,8 @@ def cmd_diagnose_p01(a, m):
         res = {"plan_id": plan["id"], "plan_sha256": D.plan_sha256(), "code_sha256": g["code_sha256"],
                "manifest_sha256": m["_sha256"], "authorized_by": g["authorized_by"], "status": status,
                "points": points, "summary": D.summarize(points), "calibrated_rates_written": False}
-        _write_json(sr, "P01_diagnostic_result.json", res)
+        sr.write_atomic(os.path.join(a.out, D.RESULT_NAME),
+                        json.dumps(res, indent=1, sort_keys=True, default=str).encode())
         sr.set_outcome(D.LABEL, "diagnostic_complete" if status == "diagnostic_complete" else "diagnostic_stopped")
         _timing(sr, "P01_diagnostic.timing.json", sr.used())
     print(json.dumps({"status": status, "summary": res["summary"]["diagnostic_thresholds"]}, indent=1, default=str))

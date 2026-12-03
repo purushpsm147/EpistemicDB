@@ -1,0 +1,71 @@
+{
+ "cells": {
+  "P05": {
+   "answers_digest": "cc0e7b41391e41efa3074fc65eec8001e07afb6de53098272d9028004e2a3ee7",
+   "gen_cpu_s": 0.190008,
+   "gzip_bytes": 910999,
+   "gzip_cpu_s": 0.8622139999999998,
+   "n_policy_evals": 29000,
+   "n_queries": 58000,
+   "oracle_fixed_oneshot_cpu_s": 0.160563,
+   "oracle_full_oneshot_cpu_s": 1.225467,
+   "oracle_pool_1q_plus_full_cpu_s": 1.2583469999999999,
+   "oracle_stats": {
+    "A": {
+     "cpu_auth": 0.07191400799999842,
+     "cpu_total": 0.31883193,
+     "cpu_value": 0.24691792200000157,
+     "n_auth": 58000,
+     "n_value": 2934
+    },
+    "B": {
+     "cpu_auth": 0.07492041600000844,
+     "cpu_total": 0.336039039,
+     "cpu_value": 0.26111862299999156,
+     "n_auth": 58000,
+     "n_value": 2934
+    }
+   },
+   "policy_cpu_s": 1.744831,
+   "pool_answers_digest": "cc0e7b41391e41efa3074fc65eec8001e07afb6de53098272d9028004e2a3ee7",
+   "records_digest": "03fff5a7d8663937344f4a887a2d49ece90b14f3c4791d75bbc3c82b87e474ee",
+   "world_fingerprint": "1f716a8ac6a099da3b96ca61a194d61805082e2c4b36b3049cb34d6e99c62ab4"
+  },
+  "P12": {
+   "answers_digest": "76f7ef81b6c2a83e3754160a57b64ce576a77dc857c05ffc3cbb1ffe6af04d7e",
+   "gen_cpu_s": 0.27700800000000037,
+   "gzip_bytes": 1019469,
+   "gzip_cpu_s": 0.9556140000000006,
+   "n_policy_evals": 29000,
+   "n_queries": 59181,
+   "oracle_fixed_oneshot_cpu_s": 0.1276799999999998,
+   "oracle_full_oneshot_cpu_s": 1.258531,
+   "oracle_pool_1q_plus_full_cpu_s": 1.4022569999999996,
+   "oracle_stats": {
+    "A": {
+     "cpu_auth": 0.06792130600000207,
+     "cpu_total": 0.36422571400000003,
+     "cpu_value": 0.29630440799999797,
+     "n_auth": 59181,
+     "n_value": 3857
+    },
+    "B": {
+     "cpu_auth": 0.05848731000000362,
+     "cpu_total": 0.40187709299999996,
+     "cpu_value": 0.34338978299999634,
+     "n_auth": 59181,
+     "n_value": 3857
+    }
+   },
+   "policy_cpu_s": 2.5613539999999997,
+   "pool_answers_digest": "76f7ef81b6c2a83e3754160a57b64ce576a77dc857c05ffc3cbb1ffe6af04d7e",
+   "records_digest": "91fb969340adf95519acfadafd71337d232c5ef6bfe60d5c083c9495e1167dc0",
+   "world_fingerprint": "d4025a7315d2121cd6449ce70eca6d84e566e9bbbd98ee6221d6f73bbfbdddea"
+  }
+ },
+ "children_cpu_total_s": 5.4328449999999995,
+ "freeze_cpu_s": 10.798880999999996,
+ "freeze_sha256": "fe5ebefab3c74618330a99a9541fdc149e6a30b20e66c592dabef1605798bcfb",
+ "harness": "/tmp/claude-0/-home-user-EpistemicDB/6cab1e41-0335-595c-919b-abb027dc446d/scratchpad/wt_opt/harness",
+ "self_cpu_total_s": 20.681514
+}

@@ -1,0 +1,25 @@
+{
+ "cmd": [
+  "python3",
+  "-s",
+  "-m",
+  "e001a.cli",
+  "smoke",
+  "--out",
+  "/tmp/claude-0/-home-user-EpistemicDB/6cab1e41-0335-595c-919b-abb027dc446d/scratchpad/stageA_run"
+ ],
+ "wall_seconds": 4.38036360000001,
+ "returncode": 1,
+ "watchdog_action": null,
+ "group_members_killed_after_exit": false,
+ "children_cpu_user_s": 3.9875,
+ "children_cpu_sys_s": 0.294585,
+ "children_cpu_total_s": 4.2820849999999995,
+ "affinity": [
+  2
+ ],
+ "rlimit_fsize": [
+  67108864,
+  67108864
+ ]
+}

@@ -1,0 +1,104 @@
+{
+ "entries": [
+  {
+   "bytes": 125268,
+   "charged": 4.282085,
+   "cpu_external": 4.282085,
+   "cpu_internal": 4.163287,
+   "ref": "Order 003-A single run at gate head c3ceb0d; artifacts harness/artifacts/stageA_2026-12-01 external watchdog RUSAGE_CHILDREN (review 6127186223: charge the higher value)",
+   "run_id": "stageA_2026-12-01",
+   "stage": "A_pilot_smoke"
+  },
+  {
+   "bytes": 20210,
+   "charged": 21.767765,
+   "cpu_external": 21.767765,
+   "cpu_internal": 0.0,
+   "ref": "Order 003-R profiling P1 (hotspots), charged to remaining A budget external watchdog",
+   "run_id": "profiling-003R-P1",
+   "stage": "A_pilot_smoke"
+  },
+  {
+   "bytes": 16740,
+   "charged": 57.185659,
+   "cpu_external": 57.185659,
+   "cpu_internal": 0.0,
+   "ref": "Order 003-R profiling P2 (baseline vs optimized), charged to remaining A budget external watchdog",
+   "run_id": "profiling-003R-P2",
+   "stage": "A_pilot_smoke"
+  },
+  {
+   "bytes": 22283,
+   "charged": 110.28558100000001,
+   "cpu_external": 110.28558100000001,
+   "cpu_internal": 0.0,
+   "ref": "Order 003-R2 calibration-path profiling (synthetic), charged to remaining A budget external watchdog",
+   "run_id": "profiling-003R2-Q1",
+   "stage": "A_pilot_smoke"
+  }
+ ],
+ "halted": {},
+ "manifest_history": [
+  {
+   "amendment": "E001A-AMENDMENT-01-BUDGET",
+   "charged_cpu_s_at_migration": 193.52109,
+   "director_verification": "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6144518290",
+   "entries_carried": 4,
+   "new_manifest_sha256": "23b81d5933ab211e6d883c18f40c903d852b4cc40bb84056edcef7f3eddf579d",
+   "old_manifest_sha256": "3cb015cbf088f32402f9113debf55b168c7e9739a8890d51cf6a642f87d65549",
+   "owner_approval": "https://github.com/purushpsm147/EpistemicDB/pull/8#issuecomment-7331769835"
+  }
+ ],
+ "manifest_sha256": "23b81d5933ab211e6d883c18f40c903d852b4cc40bb84056edcef7f3eddf579d",
+ "pilot": {
+  "compression": {
+   "assumed_min_ratio": 3,
+   "gzip_bytes": 110370,
+   "meets_assumed_ratio": true,
+   "projected_worst_case_bytes": 726703448.275862,
+   "ratio": 22.165407266467337,
+   "raw_bytes": 2446396,
+   "records": 2900,
+   "within_cap": true
+  },
+  "passed": false,
+  "projection": {
+   "B_calibration": {
+    "cap_s": 10800.0,
+    "decision": "stop_before_stage_director_decision",
+    "projected_s": 24909.360583977625
+   },
+   "C_dev_tuning": {
+    "cap_s": 14400.0,
+    "decision": "stop_before_stage_director_decision",
+    "projected_s": 81119.18291691889
+   },
+   "D_heldout": {
+    "cap_s": 21600.0,
+    "decision": "stop_before_stage_director_decision",
+    "projected_s": 125874.59418142587
+   },
+   "F_sweep": {
+    "cap_s": 36000.0,
+    "decision": "drop_F_and_report",
+    "points": 0,
+    "projected_s": 347653.6410725095
+   }
+  },
+  "run_id": "stageA_2026-12-01",
+  "units": {
+   "auth_s": 8.519100034317093e-07,
+   "n_auth_checks": 11656,
+   "n_oracle_values": 646,
+   "n_policy_evals": 2900,
+   "oracle_s": 0.0006138608931888544,
+   "policy_s": 0.00016145758620689652
+  },
+  "verdict": "FAIL accepted as diagnostic (review 6127186223)"
+ },
+ "reserve": {
+  "artifact_bytes": 50000000,
+  "auto_borrow": false,
+  "cpu_s": 1800.0
+ }
+}

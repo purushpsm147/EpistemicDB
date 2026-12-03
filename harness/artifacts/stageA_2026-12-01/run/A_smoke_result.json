@@ -1,0 +1,149 @@
+{
+ "checks": {
+  "10_counterexamples_CE1_CE20": true,
+  "1_oracles_agree": true,
+  "2_negative_controls": false,
+  "3_ledger_sums": true,
+  "4_outcome_partition": true,
+  "5_byte_identical": true,
+  "6_b0f_allowed_sources": true,
+  "7_oracle_isolation": true,
+  "8_no_double_charge": true,
+  "9_fence_retry_abstain_fixture": true
+ },
+ "complete": true,
+ "compression": {
+  "assumed_min_ratio": 3,
+  "gzip_bytes": 110370,
+  "meets_assumed_ratio": true,
+  "projected_worst_case_bytes": 726703448.275862,
+  "ratio": 22.165407266467337,
+  "raw_bytes": 2446396,
+  "records": 2900,
+  "within_cap": true
+ },
+ "evidence": {
+  "10": {
+   "returncode": 0,
+   "summary": [
+    "Ran 20 tests in 2.087s",
+    "",
+    "OK"
+   ]
+  },
+  "2": {
+   "NC1_outcome2_P01": 0,
+   "NC2_U_P12": 27,
+   "rule": "no observed event -> check 2 fails (existing pilot rule); no seed shopping"
+  },
+  "6": {
+   "b0f_requests": 100,
+   "violations": []
+  },
+  "8": {
+   "double_charged": [],
+   "replay_then_recompute_requests": 25
+  },
+  "9": {
+   "fixture_P12_scripted": {
+    "B0": true,
+    "B0f": true,
+    "B1": true,
+    "B1a": true,
+    "B2": true,
+    "B3": true,
+    "B4L": true,
+    "B5": true,
+    "B6": true,
+    "C1": true,
+    "C1i": true,
+    "C2": true,
+    "C3": true,
+    "NC2": true
+   },
+   "natural_seeded_P12": {
+    "count": 0,
+    "note": "reported only; the seeded world is never rerolled",
+    "second_change_abstentions": [],
+    "two_attempt_requests": 28
+   }
+  },
+  "race_overlap": {
+   "P01": {
+    "overlapped_attempts": 0,
+    "overlapped_attempts_fence_failed": 0,
+    "race_events": 0,
+    "races_overlapping_an_attempt": 0
+   },
+   "P12": {
+    "overlapped_attempts": 0,
+    "overlapped_attempts_fence_failed": 0,
+    "race_events": 1,
+    "races_overlapping_an_attempt": 0
+   }
+  }
+ },
+ "passed": false,
+ "projection": {
+  "B_calibration": {
+   "cap_s": 10800.0,
+   "decision": "stop_before_stage_director_decision",
+   "projected_s": 24909.360583977625
+  },
+  "C_dev_tuning": {
+   "cap_s": 14400.0,
+   "decision": "stop_before_stage_director_decision",
+   "projected_s": 81119.18291691889
+  },
+  "D_heldout": {
+   "cap_s": 21600.0,
+   "decision": "stop_before_stage_director_decision",
+   "projected_s": 125874.59418142587
+  },
+  "F_sweep": {
+   "cap_s": 36000.0,
+   "decision": "drop_F_and_report",
+   "points": 0,
+   "projected_s": 347653.6410725095
+  }
+ },
+ "races": {
+  "P01": {
+   "nominal_window_ticks": {
+    "T3_EXIST_CERTIFIED": 3,
+    "T5_MIN_SCAN": 1,
+    "T6_ABSENT_OVERDUE": 1,
+    "T9_MIN_CERTIFIED": 2
+   },
+   "race_events": 0,
+   "race_ticks": [],
+   "rate_per_window": 0.01,
+   "requests_with_nonempty_window": 0
+  },
+  "P12": {
+   "nominal_window_ticks": {
+    "T3_EXIST_CERTIFIED": 3,
+    "T5_MIN_SCAN": 1,
+    "T6_ABSENT_OVERDUE": 1,
+    "T9_MIN_CERTIFIED": 2
+   },
+   "race_events": 1,
+   "race_ticks": [
+    [
+     978,
+     8
+    ]
+   ],
+   "rate_per_window": 0.05,
+   "requests_with_nonempty_window": 26
+  }
+ },
+ "units": {
+  "auth_s": 8.519100034317093e-07,
+  "n_auth_checks": 11656,
+  "n_oracle_values": 646,
+  "n_policy_evals": 2900,
+  "oracle_s": 0.0006138608931888544,
+  "policy_s": 0.00016145758620689652
+ }
+}

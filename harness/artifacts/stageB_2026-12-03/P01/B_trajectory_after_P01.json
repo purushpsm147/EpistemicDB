@@ -1,0 +1,27 @@
+{
+ "advisory_over_planning_target": false,
+ "attempts": 1,
+ "cells_total": 14,
+ "current_run_charge_status": "provisional (internal estimate; external watchdog charge pending)",
+ "current_run_id": "B_calibration-1796267762036478072-887",
+ "duplicate_successful_attempts": [],
+ "failed_or_aborted_attempts": [
+  "B_calibration-1796267762036478072-887"
+ ],
+ "hard_cap_s": 36000.0,
+ "mean_per_successful_cell_s": null,
+ "note": "advisory report; not a stop criterion",
+ "planning_target_s": 25200.0,
+ "projected_over_hard_cap": false,
+ "projected_total_s": null,
+ "provisional_internal_estimate_s": 261.72054199999997,
+ "provisional_runs": [
+  "B_calibration-1796267762036478072-887"
+ ],
+ "reconciliation": "final external charge of every provisional run must be recorded (charge-external) before the next cell; enforced under the ledger lock",
+ "stage": "B_calibration",
+ "successful_cell_ids": [],
+ "unique_successful_cells": 0,
+ "used_s": 261.72054199999997,
+ "used_s_status": "provisional"
+}

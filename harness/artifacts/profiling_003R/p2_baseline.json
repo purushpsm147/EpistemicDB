@@ -1,0 +1,67 @@
+{
+ "cells": {
+  "P05": {
+   "answers_digest": "cc0e7b41391e41efa3074fc65eec8001e07afb6de53098272d9028004e2a3ee7",
+   "gen_cpu_s": 0.213277,
+   "gzip_bytes": 910999,
+   "gzip_cpu_s": 0.8475450000000002,
+   "n_policy_evals": 29000,
+   "n_queries": 58000,
+   "oracle_fixed_oneshot_cpu_s": 0.143616,
+   "oracle_full_oneshot_cpu_s": 1.572519,
+   "oracle_stats": {
+    "A": {
+     "cpu_auth": 0.07978718300000412,
+     "cpu_total": 0.620477503,
+     "cpu_value": 0.540690319999996,
+     "n_auth": 58000,
+     "n_value": 2934
+    },
+    "B": {
+     "cpu_auth": 0.07653197299999222,
+     "cpu_total": 0.33638036800000004,
+     "cpu_value": 0.25984839500000784,
+     "n_auth": 58000,
+     "n_value": 2934
+    }
+   },
+   "policy_cpu_s": 4.0154179999999995,
+   "records_digest": "03fff5a7d8663937344f4a887a2d49ece90b14f3c4791d75bbc3c82b87e474ee",
+   "world_fingerprint": "1f716a8ac6a099da3b96ca61a194d61805082e2c4b36b3049cb34d6e99c62ab4"
+  },
+  "P12": {
+   "answers_digest": "76f7ef81b6c2a83e3754160a57b64ce576a77dc857c05ffc3cbb1ffe6af04d7e",
+   "gen_cpu_s": 0.1951900000000002,
+   "gzip_bytes": 1019469,
+   "gzip_cpu_s": 0.9483199999999989,
+   "n_policy_evals": 29000,
+   "n_queries": 59181,
+   "oracle_fixed_oneshot_cpu_s": 0.141791,
+   "oracle_full_oneshot_cpu_s": 2.099113,
+   "oracle_stats": {
+    "A": {
+     "cpu_auth": 0.0496598290000137,
+     "cpu_total": 1.097481446,
+     "cpu_value": 1.0478216169999863,
+     "n_auth": 59181,
+     "n_value": 3857
+    },
+    "B": {
+     "cpu_auth": 0.07116713400001116,
+     "cpu_total": 0.499805613,
+     "cpu_value": 0.4286384789999888,
+     "n_auth": 59181,
+     "n_value": 3857
+    }
+   },
+   "policy_cpu_s": 5.3426,
+   "records_digest": "91fb969340adf95519acfadafd71337d232c5ef6bfe60d5c083c9495e1167dc0",
+   "world_fingerprint": "d4025a7315d2121cd6449ce70eca6d84e566e9bbbd98ee6221d6f73bbfbdddea"
+  }
+ },
+ "children_cpu_total_s": 3.957039,
+ "freeze_cpu_s": 13.191342,
+ "freeze_sha256": "fe5ebefab3c74618330a99a9541fdc149e6a30b20e66c592dabef1605798bcfb",
+ "harness": "/tmp/claude-0/-home-user-EpistemicDB/6cab1e41-0335-595c-919b-abb027dc446d/scratchpad/wt_base/harness",
+ "self_cpu_total_s": 26.886982
+}

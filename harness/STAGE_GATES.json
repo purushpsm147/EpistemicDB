@@ -1,0 +1,18 @@
+{
+  "_comment": "All execution stages closed. A_pilot_smoke was opened once under Order 003-A (review 6124415023) for manifest 3cb015cb...d65549 and executed once at gate head c3ceb0d (2026-12-01T03:06Z; result: not passed, see harness/artifacts/stageA_2026-12-01). B_calibration was opened once under Director Order 003-R6 (review 6163092640) for manifest 23b81d59...579d at activation commit be88a1d and executed one cell (P01, 2026-12-03T03:16Z; result: failed_r_f_report_to_director; stop rule applied, no further cells; see harness/artifacts/stageB_2026-12-03). B_diagnostic_P01 was opened once under Director Order 003-R10 (review 6171915693) at activation commit 23deecd and the single P01 exploratory diagnostic ran once (2026-12-03T14:41Z; diagnostic_complete; see harness/artifacts/diagnostic_P01_2026-12-03); its gate entry is removed (closed). All are closed again; any further execution needs a new director decision.",
+  "A_pilot_smoke": {
+    "open": false
+  },
+  "B_calibration": {
+    "open": false
+  },
+  "C_dev_tuning": {
+    "open": false
+  },
+  "D_heldout": {
+    "open": false
+  },
+  "F_sweep": {
+    "open": false
+  }
+}

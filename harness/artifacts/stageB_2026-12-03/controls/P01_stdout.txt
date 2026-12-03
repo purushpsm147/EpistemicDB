@@ -1,0 +1,37 @@
+{
+ "budget_trajectory": {
+  "stage": "B_calibration",
+  "attempts": 1,
+  "unique_successful_cells": 0,
+  "successful_cell_ids": [],
+  "duplicate_successful_attempts": [],
+  "failed_or_aborted_attempts": [
+   "B_calibration-1796267762036478072-887"
+  ],
+  "cells_total": 14,
+  "used_s": 261.72054199999997,
+  "used_s_status": "provisional",
+  "provisional_runs": [
+   "B_calibration-1796267762036478072-887"
+  ],
+  "provisional_internal_estimate_s": 261.72054199999997,
+  "current_run_id": "B_calibration-1796267762036478072-887",
+  "current_run_charge_status": "provisional (internal estimate; external watchdog charge pending)",
+  "reconciliation": "final external charge of every provisional run must be recorded (charge-external) before the next cell; enforced under the ledger lock",
+  "mean_per_successful_cell_s": null,
+  "projected_total_s": null,
+  "hard_cap_s": 36000.0,
+  "planning_target_s": 25200.0,
+  "advisory_over_planning_target": false,
+  "projected_over_hard_cap": false,
+  "note": "advisory report; not a stop criterion"
+ }
+}
+{
+ "status": "failed_r_f_report_to_director",
+ "r_mat": 0.188,
+ "cell": "P01",
+ "manifest_sha256": "23b81d5933ab211e6d883c18f40c903d852b4cc40bb84056edcef7f3eddf579d",
+ "complete": true
+}
+{"cmd": ["python3", "-s", "-m", "e001a.cli", "calibrate", "--cell", "P01", "--out", "/home/user/EpistemicDB/harness/artifacts/stageB_2026-12-03/P01"], "wall_limit_s": 7000.0, "grace_s": 5.0, "wall_seconds": 265.1152741789999, "returncode": 2, "watchdog_action": null, "group_members_killed_after_exit": false, "children_cpu_user_s": 242.305258, "children_cpu_sys_s": 19.438088, "children_cpu_total_s": 261.74334600000003, "affinity": [2], "rlimit_fsize": [67108864, 67108864], "external_charge": {"run_id": "B_calibration-1796267762036478072-887", "charged": 261.74334600000003}}

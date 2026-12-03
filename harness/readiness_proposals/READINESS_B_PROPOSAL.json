@@ -1,0 +1,32 @@
+{
+ "B_calibration": {
+  "authorized_by": null,
+  "cap_s": 36000,
+  "code_sha256": "76d4ecbd4f9f0e66bb07dcb224818b051099ace4cf36f44a96ea6d8943099736",
+  "conservative_projection_s": 24591,
+  "manifest_sha256": "23b81d5933ab211e6d883c18f40c903d852b4cc40bb84056edcef7f3eddf579d",
+  "note": "INACTIVE PROPOSAL (Order 003-R5). Not READINESS.json; readiness.require refuses it (status, review_id, authorized_by, reviewed_head and the stage gate binding are unset). Activation needs a director approval that fills review_id/authorized_by/reviewed_head for the exact reviewed head, a checked-in READINESS.json, and a director-authorized STAGE_GATES.json change repeating the binding.",
+  "pr": 8,
+  "projection_basis": "lazy-attribution B projection 16,394 s nominal x 1.5 safety = 24,591 s (harness/artifacts/profiling_003R2/RESULTS.md); eager reference 30,636 s; planning target 25,200 s (7 h) is advisory only; hard cap 36,000 s (10 h, E001A-AMENDMENT-01)",
+  "references": {
+   "amendment": "E001A-AMENDMENT-01-BUDGET",
+   "budget_evidence": [
+    "harness/artifacts/profiling_003R/RESULTS.md",
+    "harness/artifacts/profiling_003R2/RESULTS.md"
+   ],
+   "director_verification": "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6144518290",
+   "enactment_order": "https://github.com/purushpsm147/EpistemicDB/pull/8#issuecomment-7345219643",
+   "original_stage_a_result": "FAIL",
+   "original_stage_a_run": "stageA_2026-12-01",
+   "owner_approval": "https://github.com/purushpsm147/EpistemicDB/pull/8#issuecomment-7331769835",
+   "s1_review": "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6134398456",
+   "superseded_proposal": "harness/artifacts/profiling_003R2/readiness_B_PROPOSAL.json (old manifest, 3 h cap; NOT approvable)",
+   "supplementary_check": "S1_detector_sensitivity_fixture"
+  },
+  "repo": "purushpsm147/EpistemicDB",
+  "review_id": null,
+  "reviewed_head": null,
+  "stage": "B_calibration",
+  "status": "proposed_inactive_requires_director_approval"
+ }
+}

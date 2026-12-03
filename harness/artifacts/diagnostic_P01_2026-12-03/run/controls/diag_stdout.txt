@@ -1,0 +1,9 @@
+{
+ "status": "diagnostic_complete",
+ "summary": {
+  "E1_p_immaterial_D1_ge_0.40": "not_supported",
+  "E2_p_material_D2_le_0.06": "supported",
+  "E3_p_immaterial_D2_ge_0.40": "not_supported"
+ }
+}
+{"cmd": ["python3", "-s", "-m", "e001a.cli", "diagnose-p01", "--out", "runs/d1"], "wall_limit_s": 540.0, "grace_s": 5.0, "wall_seconds": 358.76386702199994, "returncode": 0, "watchdog_action": null, "group_members_killed_after_exit": false, "children_cpu_user_s": 350.84722, "children_cpu_sys_s": 3.906754, "children_cpu_total_s": 354.75397399999997, "affinity": [2], "rlimit_fsize": [67108864, 67108864], "external_charge": {"run_id": "B_calibration-1796308877136476080-291", "charged": 354.75397399999997}}

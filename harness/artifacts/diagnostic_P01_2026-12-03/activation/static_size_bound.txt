@@ -1,0 +1,3 @@
+progress max (x1.5) 35845 B; result max (x1.5) 44209 B; timing <= 1024; failure meta <= 16384; controls <= 16384
+worst-case retained+transient total (2xprogress + 2xresult + timing + meta + controls) = 193900 B <= 1,000,000: True
+enforced in code: local cap 1000000 B incl. 16384 B failure reserve and 16384 B control reserve; OS per-file 64 MiB (ulimit -f 65536)

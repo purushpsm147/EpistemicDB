@@ -46,6 +46,18 @@
    "ref": "/home/user/EpistemicDB/harness/artifacts/stageB_2026-12-03/P01 external watchdog RUSAGE_CHILDREN",
    "run_id": "B_calibration-1796267762036478072-887",
    "stage": "B_calibration"
+  },
+  {
+   "authority": "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6171915693",
+   "bytes": 64708,
+   "cell": "P01-diagnostic",
+   "charged": 354.75397399999997,
+   "cpu_external": 354.75397399999997,
+   "cpu_internal": 354.72786600000006,
+   "outcome": "diagnostic_complete",
+   "ref": "runs/d1 external watchdog RUSAGE_CHILDREN",
+   "run_id": "B_calibration-1796308877136476080-291",
+   "stage": "B_calibration"
   }
  ],
  "halted": {},

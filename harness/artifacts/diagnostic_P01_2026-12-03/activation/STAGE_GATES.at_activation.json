@@ -1,0 +1,27 @@
+{
+  "_comment": "All execution stages closed. A_pilot_smoke was opened once under Order 003-A (review 6124415023) for manifest 3cb015cb...d65549 and executed once at gate head c3ceb0d (2026-12-01T03:06Z; result: not passed, see harness/artifacts/stageA_2026-12-01). B_calibration was opened once under Director Order 003-R6 (review 6163092640) for manifest 23b81d59...579d at activation commit be88a1d and executed one cell (P01, 2026-12-03T03:16Z; result: failed_r_f_report_to_director; stop rule applied, no further cells; see harness/artifacts/stageB_2026-12-03). Both are closed again; any further execution needs a new director decision. B_diagnostic_P01 OPENED under Director Order 003-R10 (review 6171915693) for exactly one P01 exploratory diagnostic at reviewed head 7b606a0; all ordinary gates closed; closed again after the run.",
+  "A_pilot_smoke": {
+    "open": false
+  },
+  "B_calibration": {
+    "open": false
+  },
+  "C_dev_tuning": {
+    "open": false
+  },
+  "D_heldout": {
+    "open": false
+  },
+  "F_sweep": {
+    "open": false
+  },
+  "B_diagnostic_P01": {
+    "open": true,
+    "manifest_sha256": "23b81d5933ab211e6d883c18f40c903d852b4cc40bb84056edcef7f3eddf579d",
+    "code_sha256": "dd3c88539100f4e99aef081485c2c3ecce08303e0c5226e83fc6d04d2e44e414",
+    "plan_sha256": "3bebee7c0a613694b309d6551e5a3a542ebfde7a985515283ac395ffa127ee11",
+    "reviewed_head": "7b606a041724eeb51fde881bba07e114afba3aad",
+    "diagnostic_review_id": 6171915693,
+    "authorized_by": "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6171915693"
+  }
+}

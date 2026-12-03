@@ -1,0 +1,1035 @@
+{
+ "last_completed": {
+  "point": "D5",
+  "world_index": 4
+ },
+ "note": "no final result file next to this checkpoint => external termination or uncaught failure; points without a final result are unfinished",
+ "points": {
+  "D1": {
+   "incomplete": null,
+   "rates": {
+    "r_f": 16,
+    "r_mat": 0.1875,
+    "r_nonf": 16
+   },
+   "worlds": [
+    {
+     "events": 74860,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 156,
+       "intervals": 276,
+       "material": 6
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 53,
+       "intervals": 446,
+       "material": 11
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 63,
+       "intervals": 108,
+       "material": 4
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 35,
+       "intervals": 409,
+       "material": 21
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 237,
+       "intervals": 421,
+       "material": 0
+      }
+     },
+     "totals": {
+      "answerable": 788,
+      "immaterial": 272,
+      "intervals": 830,
+      "material": 21,
+      "requests": 1000,
+      "reuse_opportunity": 641
+     },
+     "world_index": 0
+    },
+    {
+     "events": 74754,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 121,
+       "intervals": 269,
+       "material": 5
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 144,
+       "intervals": 472,
+       "material": 18
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 41,
+       "intervals": 92,
+       "material": 8
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 19,
+       "intervals": 257,
+       "material": 15
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 287,
+       "intervals": 576,
+       "material": 16
+      }
+     },
+     "totals": {
+      "answerable": 802,
+      "immaterial": 306,
+      "intervals": 833,
+      "material": 31,
+      "requests": 1000,
+      "reuse_opportunity": 635
+     },
+     "world_index": 1
+    },
+    {
+     "events": 74887,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 109,
+       "intervals": 256,
+       "material": 8
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 101,
+       "intervals": 488,
+       "material": 13
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 63,
+       "intervals": 98,
+       "material": 4
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 49,
+       "intervals": 467,
+       "material": 19
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 224,
+       "intervals": 375,
+       "material": 6
+      }
+     },
+     "totals": {
+      "answerable": 800,
+      "immaterial": 273,
+      "intervals": 842,
+      "material": 25,
+      "requests": 1000,
+      "reuse_opportunity": 651
+     },
+     "world_index": 2
+    },
+    {
+     "events": 75457,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 104,
+       "intervals": 257,
+       "material": 3
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 78,
+       "intervals": 486,
+       "material": 9
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 56,
+       "intervals": 101,
+       "material": 6
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 53,
+       "intervals": 485,
+       "material": 17
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 185,
+       "intervals": 359,
+       "material": 1
+      }
+     },
+     "totals": {
+      "answerable": 794,
+      "immaterial": 238,
+      "intervals": 844,
+      "material": 18,
+      "requests": 1000,
+      "reuse_opportunity": 647
+     },
+     "world_index": 3
+    },
+    {
+     "events": 75218,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 119,
+       "intervals": 238,
+       "material": 9
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 69,
+       "intervals": 493,
+       "material": 5
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 50,
+       "intervals": 103,
+       "material": 1
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 42,
+       "intervals": 469,
+       "material": 15
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 196,
+       "intervals": 365,
+       "material": 0
+      }
+     },
+     "totals": {
+      "answerable": 794,
+      "immaterial": 238,
+      "intervals": 834,
+      "material": 15,
+      "requests": 1000,
+      "reuse_opportunity": 658
+     },
+     "world_index": 4
+    }
+   ]
+  },
+  "D2": {
+   "incomplete": null,
+   "rates": {
+    "r_f": 16,
+    "r_mat": 0.0,
+    "r_nonf": 16
+   },
+   "worlds": [
+    {
+     "events": 74702,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 138,
+       "intervals": 276,
+       "material": 7
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 70,
+       "intervals": 446,
+       "material": 5
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 53,
+       "intervals": 108,
+       "material": 4
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 41,
+       "intervals": 409,
+       "material": 16
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 220,
+       "intervals": 421,
+       "material": 0
+      }
+     },
+     "totals": {
+      "answerable": 788,
+      "immaterial": 261,
+      "intervals": 830,
+      "material": 16,
+      "requests": 1000,
+      "reuse_opportunity": 644
+     },
+     "world_index": 0
+    },
+    {
+     "events": 74769,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 102,
+       "intervals": 269,
+       "material": 5
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 94,
+       "intervals": 472,
+       "material": 1
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 42,
+       "intervals": 92,
+       "material": 6
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 24,
+       "intervals": 257,
+       "material": 9
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 214,
+       "intervals": 576,
+       "material": 3
+      }
+     },
+     "totals": {
+      "answerable": 805,
+      "immaterial": 238,
+      "intervals": 833,
+      "material": 12,
+      "requests": 1000,
+      "reuse_opportunity": 655
+     },
+     "world_index": 1
+    },
+    {
+     "events": 74332,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 92,
+       "intervals": 256,
+       "material": 11
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 45,
+       "intervals": 488,
+       "material": 3
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 58,
+       "intervals": 98,
+       "material": 4
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 35,
+       "intervals": 467,
+       "material": 14
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 160,
+       "intervals": 375,
+       "material": 4
+      }
+     },
+     "totals": {
+      "answerable": 797,
+      "immaterial": 195,
+      "intervals": 842,
+      "material": 18,
+      "requests": 1000,
+      "reuse_opportunity": 655
+     },
+     "world_index": 2
+    },
+    {
+     "events": 74400,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 101,
+       "intervals": 257,
+       "material": 7
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 46,
+       "intervals": 486,
+       "material": 5
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 48,
+       "intervals": 101,
+       "material": 6
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 31,
+       "intervals": 485,
+       "material": 16
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 164,
+       "intervals": 359,
+       "material": 2
+      }
+     },
+     "totals": {
+      "answerable": 794,
+      "immaterial": 195,
+      "intervals": 844,
+      "material": 18,
+      "requests": 1000,
+      "reuse_opportunity": 649
+     },
+     "world_index": 3
+    },
+    {
+     "events": 74630,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 89,
+       "intervals": 238,
+       "material": 9
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 63,
+       "intervals": 493,
+       "material": 3
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 50,
+       "intervals": 103,
+       "material": 10
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 36,
+       "intervals": 469,
+       "material": 14
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 166,
+       "intervals": 365,
+       "material": 8
+      }
+     },
+     "totals": {
+      "answerable": 792,
+      "immaterial": 202,
+      "intervals": 834,
+      "material": 22,
+      "requests": 1000,
+      "reuse_opportunity": 648
+     },
+     "world_index": 4
+    }
+   ]
+  },
+  "D3": {
+   "incomplete": null,
+   "rates": {
+    "r_f": 16,
+    "r_mat": 0.1875,
+    "r_nonf": 0
+   },
+   "worlds": [
+    {
+     "events": 42821,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 144,
+       "intervals": 276,
+       "material": 10
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 61,
+       "intervals": 446,
+       "material": 17
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 54,
+       "intervals": 108,
+       "material": 4
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 14,
+       "intervals": 409,
+       "material": 27
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 245,
+       "intervals": 421,
+       "material": 4
+      }
+     },
+     "totals": {
+      "answerable": 786,
+      "immaterial": 259,
+      "intervals": 830,
+      "material": 31,
+      "requests": 1000,
+      "reuse_opportunity": 631
+     },
+     "world_index": 0
+    },
+    {
+     "events": 43450,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 110,
+       "intervals": 269,
+       "material": 8
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 135,
+       "intervals": 472,
+       "material": 1
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 48,
+       "intervals": 92,
+       "material": 4
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 22,
+       "intervals": 257,
+       "material": 11
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 271,
+       "intervals": 576,
+       "material": 2
+      }
+     },
+     "totals": {
+      "answerable": 789,
+      "immaterial": 293,
+      "intervals": 833,
+      "material": 13,
+      "requests": 1000,
+      "reuse_opportunity": 641
+     },
+     "world_index": 1
+    },
+    {
+     "events": 43123,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 91,
+       "intervals": 256,
+       "material": 6
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 76,
+       "intervals": 488,
+       "material": 5
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 59,
+       "intervals": 98,
+       "material": 7
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 20,
+       "intervals": 467,
+       "material": 16
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 206,
+       "intervals": 375,
+       "material": 2
+      }
+     },
+     "totals": {
+      "answerable": 800,
+      "immaterial": 226,
+      "intervals": 842,
+      "material": 18,
+      "requests": 1000,
+      "reuse_opportunity": 657
+     },
+     "world_index": 2
+    },
+    {
+     "events": 42839,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 94,
+       "intervals": 257,
+       "material": 7
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 51,
+       "intervals": 486,
+       "material": 5
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 54,
+       "intervals": 101,
+       "material": 9
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 22,
+       "intervals": 485,
+       "material": 19
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 177,
+       "intervals": 359,
+       "material": 2
+      }
+     },
+     "totals": {
+      "answerable": 794,
+      "immaterial": 199,
+      "intervals": 844,
+      "material": 21,
+      "requests": 1000,
+      "reuse_opportunity": 648
+     },
+     "world_index": 3
+    },
+    {
+     "events": 43345,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 103,
+       "intervals": 238,
+       "material": 11
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 71,
+       "intervals": 493,
+       "material": 4
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 48,
+       "intervals": 103,
+       "material": 8
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 24,
+       "intervals": 469,
+       "material": 19
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 198,
+       "intervals": 365,
+       "material": 4
+      }
+     },
+     "totals": {
+      "answerable": 793,
+      "immaterial": 222,
+      "intervals": 834,
+      "material": 23,
+      "requests": 1000,
+      "reuse_opportunity": 651
+     },
+     "world_index": 4
+    }
+   ]
+  },
+  "D4": {
+   "incomplete": null,
+   "rates": {
+    "r_f": 4,
+    "r_mat": 0.1875,
+    "r_nonf": 4
+   },
+   "worlds": [
+    {
+     "events": 18905,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 135,
+       "intervals": 276,
+       "material": 11
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 26,
+       "intervals": 446,
+       "material": 10
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 63,
+       "intervals": 108,
+       "material": 7
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 43,
+       "intervals": 409,
+       "material": 28
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 181,
+       "intervals": 421,
+       "material": 0
+      }
+     },
+     "totals": {
+      "answerable": 788,
+      "immaterial": 224,
+      "intervals": 830,
+      "material": 28,
+      "requests": 1000,
+      "reuse_opportunity": 639
+     },
+     "world_index": 0
+    },
+    {
+     "events": 18873,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 115,
+       "intervals": 269,
+       "material": 19
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 88,
+       "intervals": 472,
+       "material": 7
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 46,
+       "intervals": 92,
+       "material": 11
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 52,
+       "intervals": 257,
+       "material": 37
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 197,
+       "intervals": 576,
+       "material": 0
+      }
+     },
+     "totals": {
+      "answerable": 805,
+      "immaterial": 249,
+      "intervals": 833,
+      "material": 37,
+      "requests": 1000,
+      "reuse_opportunity": 636
+     },
+     "world_index": 1
+    },
+    {
+     "events": 19155,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 79,
+       "intervals": 256,
+       "material": 14
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 53,
+       "intervals": 488,
+       "material": 10
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 64,
+       "intervals": 98,
+       "material": 9
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 53,
+       "intervals": 467,
+       "material": 33
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 143,
+       "intervals": 375,
+       "material": 0
+      }
+     },
+     "totals": {
+      "answerable": 800,
+      "immaterial": 196,
+      "intervals": 842,
+      "material": 33,
+      "requests": 1000,
+      "reuse_opportunity": 648
+     },
+     "world_index": 2
+    },
+    {
+     "events": 19080,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 103,
+       "intervals": 257,
+       "material": 12
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 59,
+       "intervals": 486,
+       "material": 10
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 60,
+       "intervals": 101,
+       "material": 12
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 61,
+       "intervals": 485,
+       "material": 34
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 161,
+       "intervals": 359,
+       "material": 0
+      }
+     },
+     "totals": {
+      "answerable": 794,
+      "immaterial": 222,
+      "intervals": 844,
+      "material": 34,
+      "requests": 1000,
+      "reuse_opportunity": 639
+     },
+     "world_index": 3
+    },
+    {
+     "events": 18913,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 97,
+       "intervals": 238,
+       "material": 21
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 46,
+       "intervals": 493,
+       "material": 7
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 55,
+       "intervals": 103,
+       "material": 13
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 45,
+       "intervals": 469,
+       "material": 41
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 153,
+       "intervals": 365,
+       "material": 0
+      }
+     },
+     "totals": {
+      "answerable": 794,
+      "immaterial": 198,
+      "intervals": 834,
+      "material": 41,
+      "requests": 1000,
+      "reuse_opportunity": 637
+     },
+     "world_index": 4
+    }
+   ]
+  },
+  "D5": {
+   "incomplete": null,
+   "rates": {
+    "r_f": 28,
+    "r_mat": 0.1875,
+    "r_nonf": 28
+   },
+   "worlds": [
+    {
+     "events": 130442,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 150,
+       "intervals": 276,
+       "material": 10
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 86,
+       "intervals": 446,
+       "material": 9
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 59,
+       "intervals": 108,
+       "material": 6
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 24,
+       "intervals": 409,
+       "material": 9
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 271,
+       "intervals": 421,
+       "material": 16
+      }
+     },
+     "totals": {
+      "answerable": 786,
+      "immaterial": 295,
+      "intervals": 830,
+      "material": 25,
+      "requests": 1000,
+      "reuse_opportunity": 639
+     },
+     "world_index": 0
+    },
+    {
+     "events": 130196,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 111,
+       "intervals": 269,
+       "material": 12
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 183,
+       "intervals": 472,
+       "material": 3
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 39,
+       "intervals": 92,
+       "material": 7
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 23,
+       "intervals": 257,
+       "material": 8
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 310,
+       "intervals": 576,
+       "material": 14
+      }
+     },
+     "totals": {
+      "answerable": 793,
+      "immaterial": 333,
+      "intervals": 833,
+      "material": 22,
+      "requests": 1000,
+      "reuse_opportunity": 638
+     },
+     "world_index": 1
+    },
+    {
+     "events": 130775,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 88,
+       "intervals": 256,
+       "material": 8
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 88,
+       "intervals": 488,
+       "material": 4
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 58,
+       "intervals": 98,
+       "material": 4
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 27,
+       "intervals": 467,
+       "material": 11
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 207,
+       "intervals": 375,
+       "material": 5
+      }
+     },
+     "totals": {
+      "answerable": 793,
+      "immaterial": 234,
+      "intervals": 842,
+      "material": 16,
+      "requests": 1000,
+      "reuse_opportunity": 653
+     },
+     "world_index": 2
+    },
+    {
+     "events": 131275,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 100,
+       "intervals": 257,
+       "material": 4
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 80,
+       "intervals": 486,
+       "material": 5
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 58,
+       "intervals": 101,
+       "material": 4
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 25,
+       "intervals": 485,
+       "material": 9
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 213,
+       "intervals": 359,
+       "material": 4
+      }
+     },
+     "totals": {
+      "answerable": 806,
+      "immaterial": 238,
+      "intervals": 844,
+      "material": 13,
+      "requests": 1000,
+      "reuse_opportunity": 664
+     },
+     "world_index": 3
+    },
+    {
+     "events": 130050,
+     "strata": {
+      "popularity:rank_11_50": {
+       "immaterial": 105,
+       "intervals": 238,
+       "material": 9
+      },
+      "popularity:rank_1_10": {
+       "immaterial": 103,
+       "intervals": 493,
+       "material": 3
+      },
+      "popularity:rank_51_max": {
+       "immaterial": 45,
+       "intervals": 103,
+       "material": 4
+      },
+      "template:T1_EXIST_POINT": {
+       "immaterial": 28,
+       "intervals": 469,
+       "material": 12
+      },
+      "template:T2_EXIST_ANY": {
+       "immaterial": 225,
+       "intervals": 365,
+       "material": 4
+      }
+     },
+     "totals": {
+      "answerable": 783,
+      "immaterial": 253,
+      "intervals": 834,
+      "material": 16,
+      "requests": 1000,
+      "reuse_opportunity": 645
+     },
+     "world_index": 4
+    }
+   ]
+  }
+ },
+ "status": "in_progress_checkpoint"
+}

@@ -150,6 +150,30 @@ def cmd_dev_run(a, m):
     return 0
 
 
+def cmd_diagnose_p01(a, m):
+    """Bounded P01 reachability diagnostic (e001a.diagnostic). Refused unless its dedicated
+    gate entry is opened by a separate director authorization; never writes calibrated rates."""
+    from . import diagnostic as D
+    plan, g = D.require_authority(m)
+    _gated_ledger(a, m)
+    points, status = {}, "diagnostic_complete"
+    with D.DiagRun(m, a.out, plan["cpu_cap_s"], ledger_path=a.ledger, require_reconciled_runs=True) as sr:
+        B.preflight("B_calibration", sr.remaining(), out_dir=a.out)
+        try:
+            D.run_diagnostic(m, sr, plan, points)
+        except (D.DiagnosticCapReached, D.DiagnosticRefused, R.OracleDisagreement) as e:
+            status = f"diagnostic_stopped: {type(e).__name__}: {e}"
+        res = {"plan_id": plan["id"], "plan_sha256": D.plan_sha256(), "code_sha256": g["code_sha256"],
+               "manifest_sha256": m["_sha256"], "authorized_by": g["authorized_by"], "status": status,
+               "points": points, "summary": D.summarize(points), "calibrated_rates_written": False}
+        _write_json(sr, "P01_diagnostic_result.json", res)
+        sr.set_outcome(plan["ledger_cell_label"], "diagnostic_complete" if status == "diagnostic_complete"
+                       else "diagnostic_stopped")
+        _timing(sr, "P01_diagnostic.timing.json", sr.used())
+    print(json.dumps({"status": status, "summary": res["summary"]}, indent=1, default=str))
+    return 0 if status == "diagnostic_complete" else 2
+
+
 def cmd_charge_external(a, m):
     """Record an external CPU measurement (e.g. the watchdog's RUSAGE_CHILDREN) for a run;
     the ledger charges the higher of the internal and external values."""
@@ -176,6 +200,8 @@ def main(argv=None):
     d.add_argument("--cell", required=True)
     d.add_argument("--index", type=int, required=True)
     d.add_argument("--out", default="runs")
+    dg = sub.add_parser("diagnose-p01")
+    dg.add_argument("--out", required=True)
     ce = sub.add_parser("charge-external")
     ce.add_argument("--run-id", required=True)
     ce.add_argument("--cpu", type=float, required=True)
@@ -187,7 +213,8 @@ def main(argv=None):
         if errs:
             raise SystemExit(f"manifest cross-reference errors (stop before execution): {errs}")
     return {"validate": cmd_validate, "verify-salt": cmd_verify_salt, "smoke": cmd_smoke,
-            "calibrate": cmd_calibrate, "dev-run": cmd_dev_run, "charge-external": cmd_charge_external}[a.cmd](a, m)
+            "calibrate": cmd_calibrate, "dev-run": cmd_dev_run, "diagnose-p01": cmd_diagnose_p01,
+            "charge-external": cmd_charge_external}[a.cmd](a, m)
 
 
 if __name__ == "__main__":

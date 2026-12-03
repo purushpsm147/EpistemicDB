@@ -609,7 +609,14 @@ class InactiveReadinessProposalB(unittest.TestCase):
         with self.assertRaises(RD.ReadinessRefused):                         # never usable as is
             RD.require("B_calibration", NEW_ACTIVE, path=self.PATH)
 
-    def test_code_binding_matches_current_sources(self):
-        from e001a import readiness as RD
+    def test_code_binding_matches_reviewed_r5_sources(self):
+        # Order 003-R7: the proposal is historical (its readiness was activated, used once and
+        # archived under Order 003-R6); it stays bound to the code reviewed at 8328d5d, which
+        # is also the code the archived active record and the B gate were bound to
         rec = json.load(open(self.PATH))["B_calibration"]
-        self.assertEqual(rec["code_sha256"], RD.code_sha256())
+        self.assertEqual(rec["code_sha256"], "76d4ecbd4f9f0e66bb07dcb224818b051099ace4cf36f44a96ea6d8943099736")
+        arch = os.path.join(os.path.dirname(B.LEDGER_PATH), "artifacts", "stageB_2026-12-03", "activation")
+        active = json.load(open(os.path.join(arch, "READINESS.json")))["B_calibration"]
+        gate = json.load(open(os.path.join(arch, "STAGE_GATES.at_activation.json")))["B_calibration"]
+        self.assertEqual(active["code_sha256"], rec["code_sha256"])
+        self.assertEqual(gate["code_sha256"], rec["code_sha256"])

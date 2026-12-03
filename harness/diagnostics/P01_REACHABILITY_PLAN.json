@@ -1,0 +1,24 @@
+{
+ "id": "E001A-DIAG-P01-REACHABILITY-v1",
+ "status": "PROPOSED (Order 003-R7, review 6164500255); NOT AUTHORIZED; requires a separate director authorization and gate entry",
+ "cell": "P01",
+ "split": "dev",
+ "salt": "dev-public",
+ "world_indices": [0, 1, 2, 3, 4],
+ "points": [
+  {"id": "D1", "role": "confirmatory", "r_mat": 0.1875, "r_f": 16, "r_nonf": 16},
+  {"id": "D2", "role": "confirmatory", "r_mat": 0.0, "r_f": 16, "r_nonf": 16},
+  {"id": "D3", "role": "exploratory", "r_mat": 0.1875, "r_f": 16, "r_nonf": 0},
+  {"id": "D4", "role": "exploratory", "r_mat": 0.1875, "r_f": 4, "r_nonf": 4},
+  {"id": "D5", "role": "exploratory", "r_mat": 0.1875, "r_f": 28, "r_nonf": 28}
+ ],
+ "max_poisson_lambda_exact": 30,
+ "max_events_per_world": 140000,
+ "cpu_cap_s": 600,
+ "watchdog_wall_s": 540,
+ "watchdog_grace_s": 5,
+ "artifact_cap_bytes": 1000000,
+ "ledger_stage": "B_calibration",
+ "ledger_cell_label": "P01-diagnostic",
+ "writes_calibrated_rates": false
+}

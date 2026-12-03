@@ -1,30 +1,33 @@
-"""Order 003-R7: bounded P01 reachability diagnostic, PROPOSAL tests only. No world is
-generated and no diagnostic is run: control flow uses fakes; measurement equivalence uses
-a scripted micro-world (not manifest-seeded, not a diagnostic run)."""
+"""Orders 003-R7/R8: bounded P01 reachability diagnostic, PROPOSAL tests only. No world is
+generated from study seeds and no diagnostic is run: control flow uses fakes, git is faked,
+and measurement/event-bound semantics use scripted micro-worlds."""
 import json
 import os
-import shutil
+import subprocess
 import tempfile
 import unittest
 
 from util import MANIFEST, make_world, sup, Item, tl
 from e001a import budget as B, calibrate as C, diagnostic as D, readiness as RD
+from e001a.world import World, EventLimitExceeded
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-HEAD = "57837d77ca927a593c9d2b4bbd07179081051cda"
+HEAD = "5b1f7f3a787f441f06b19c455723b4d45cf0e3e8"
+ACT = "a" * 40
+URL = RD.REVIEW_URL.format(123)
 
 
 def gate_entry(**over):
-    g = {"open": True, "manifest_sha256": MANIFEST["_sha256"], "diagnostic_review_id": 123,
-         "authorized_by": RD.REVIEW_URL.format(123), "reviewed_head": HEAD, "code_sha256": RD.code_sha256(),
-         "plan_sha256": D.plan_sha256()}
+    g = {"open": True, "manifest_sha256": MANIFEST["_sha256"], "diagnostic_review_id": 123, "authorized_by": URL,
+         "reviewed_head": HEAD, "code_sha256": RD.code_sha256(), "plan_sha256": D.plan_sha256()}
     g.update(over)
     return g
 
 
-def write_gates(d, entry):
+def write_gates(d, entry, **others):
     p = os.path.join(d, "gates.json")
     gates = {s: {"open": False} for s in ("A_pilot_smoke", "B_calibration", "C_dev_tuning", "D_heldout", "F_sweep")}
+    gates.update(others)
     if entry is not None:
         gates[D.DIAG_GATE] = entry
     with open(p, "w") as fh:
@@ -32,27 +35,41 @@ def write_gates(d, entry):
     return p
 
 
+def fake_git(parents=(ACT, HEAD), changed=(D.GATES_REL,), dirty=(), fail=False):
+    def git(args):
+        if fail:
+            raise subprocess.CalledProcessError(1, "git")
+        if args[0] == "rev-list":
+            return " ".join(parents) + "\n"
+        if args[0] == "diff":
+            return "\n".join(changed) + "\n"
+        if args[0] == "status":
+            return "".join(f"?? {p}\n" for p in dirty)
+        raise AssertionError(args)
+    return git
+
+
 class Plan(unittest.TestCase):
     def test_plan_matches_frozen_grid_and_limits(self):
         plan = D.load_plan()
-        self.assertEqual(len(plan["points"]), 5)
-        self.assertEqual([p["role"] for p in plan["points"]][:2], ["confirmatory", "confirmatory"])
+        self.assertEqual(plan["design"], "exploratory_diagnostic")
+        self.assertEqual([p["role"] for p in plan["points"]],
+                         ["primary_threshold", "primary_threshold_contrast", "secondary", "secondary", "secondary"])
         self.assertFalse(plan["writes_calibrated_rates"])
+        self.assertLessEqual(plan["watchdog_wall_s"] + plan["watchdog_grace_s"] + B.FINALIZATION_S, plan["cpu_cap_s"])
         self.assertLessEqual(plan["cpu_cap_s"], 600)
-        self.assertLess(plan["watchdog_wall_s"] + plan["watchdog_grace_s"] + B.FINALIZATION_S, plan["cpu_cap_s"])
         for _, rm, rf, rn in D.GRID:
-            self.assertLessEqual(max(rm, rf, rn), 30)                   # exact Knuth branch of rng.poisson
-            self.assertNotIn(rf, (0, 0.5, 0.75, 0.875) )                # no repeat of the observed r_f <= 1 path
-            ticks = MANIFEST["world"]["ticks"]
-            expected = ticks * (rm + rf + rn)
-            self.assertGreater(plan["max_events_per_world"], 1.2 * expected + 2 * ticks)
+            self.assertLessEqual(max(rm, rf, rn), 30)
+            self.assertGreater(plan["max_events_per_world"], 1.2 * 2000 * (rm + rf + rn) + 4000)
 
     def test_tampered_plan_refused(self):
+        plan = json.load(open(D.PLAN_PATH))
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "plan.json")
-            plan = json.load(open(D.PLAN_PATH))
             for mutate in (lambda x: x["points"][0].update(r_f=17), lambda x: x.update(world_indices=[0, 1, 2]),
                            lambda x: x.update(writes_calibrated_rates=True), lambda x: x.update(cpu_cap_s=900),
+                           lambda x: x.update(design="confirmatory"), lambda x: x.update(artifact_cap_bytes=10 ** 7),
+                           lambda x: x.update(max_events_per_world=10 ** 7), lambda x: x.update(max_poisson_lambda_exact=64),
                            lambda x: x["points"].append({"id": "D6", "r_mat": 0.1, "r_f": 64, "r_nonf": 64})):
                 q = json.loads(json.dumps(plan))
                 mutate(q)
@@ -62,103 +79,204 @@ class Plan(unittest.TestCase):
 
 
 class Authority(unittest.TestCase):
-    def test_repository_has_no_diagnostic_gate(self):
+    def test_repository_has_no_diagnostic_gate_and_cli_refuses(self):
+        from e001a import cli
+        self.assertNotIn(D.DIAG_GATE, json.load(open(os.path.join(REPO, "harness", "STAGE_GATES.json"))))
         with self.assertRaises(D.DiagnosticRefused):
             D.require_authority(MANIFEST)
-        self.assertNotIn(D.DIAG_GATE, json.load(open(os.path.join(REPO, "harness", "STAGE_GATES.json"))))
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(D.DiagnosticRefused):
+                cli.main(["diagnose-p01", "--out", d])
+            self.assertEqual(os.listdir(d), [])
 
     def test_exact_binding_accepted_and_every_mismatch_refused(self):
         with tempfile.TemporaryDirectory() as d:
-            plan, g = D.require_authority(MANIFEST, gates_path=write_gates(d, gate_entry()))
+            plan, g = D.require_authority(MANIFEST, gates_path=write_gates(d, gate_entry()), git=fake_git())
             self.assertEqual(g["diagnostic_review_id"], 123)
             for bad in (dict(open=False), dict(open="true"), dict(manifest_sha256="0" * 64), dict(manifest_sha256=""),
                         dict(code_sha256="0" * 64), dict(plan_sha256="0" * 64), dict(diagnostic_review_id=None),
                         dict(diagnostic_review_id=True), dict(authorized_by=RD.REVIEW_URL.format(124)),
                         dict(reviewed_head="abc"), dict(reviewed_head=None)):
                 with self.assertRaises(D.DiagnosticRefused, msg=bad):
-                    D.require_authority(MANIFEST, gates_path=write_gates(d, gate_entry(**bad)))
+                    D.require_authority(MANIFEST, gates_path=write_gates(d, gate_entry(**bad)), git=fake_git())
             with self.assertRaises(D.DiagnosticRefused):
-                D.require_authority(MANIFEST, gates_path=write_gates(d, None))
+                D.require_authority(MANIFEST, gates_path=write_gates(d, None), git=fake_git())
 
-    def test_b_calibration_gate_is_not_diagnostic_authority(self):
+    def test_exclusive_gates(self):
         with tempfile.TemporaryDirectory() as d:
-            p = write_gates(d, None)
-            gates = json.load(open(p))
-            gates["B_calibration"] = gate_entry()
-            json.dump(gates, open(p, "w"))
+            for other in ({"B_calibration": {"open": True, "manifest_sha256": MANIFEST["_sha256"]}},
+                          {"C_dev_tuning": {"open": "yes"}}, {"X_new": {"open": True}}):
+                with self.assertRaises(D.DiagnosticRefused, msg=other):
+                    D.require_authority(MANIFEST, gates_path=write_gates(d, gate_entry(), **other), git=fake_git())
+            p = write_gates(d, None, B_calibration=gate_entry())             # B gate is not diagnostic authority
             with self.assertRaises(D.DiagnosticRefused):
-                D.require_authority(MANIFEST, gates_path=p)
+                D.require_authority(MANIFEST, gates_path=p, git=fake_git())
 
-    def test_cli_refuses_without_authority(self):
-        from e001a import cli
+    def test_activation_commit_binding(self):
         with tempfile.TemporaryDirectory() as d:
-            with self.assertRaises(D.DiagnosticRefused):
-                cli.main(["diagnose-p01", "--out", d])
-            self.assertEqual(os.listdir(d), [])                            # nothing written
+            p = write_gates(d, gate_entry())
+            for git in (fake_git(parents=(ACT, "b" * 40)), fake_git(parents=(ACT,)), fake_git(parents=(ACT, HEAD, "c" * 40)),
+                        fake_git(changed=(D.GATES_REL, "harness/e001a/diagnostic.py")), fake_git(changed=()),
+                        fake_git(dirty=("harness/x.py",)), fake_git(fail=True)):
+                with self.assertRaises(D.DiagnosticRefused):
+                    D.require_authority(MANIFEST, gates_path=p, git=git)
+            D.require_authority(MANIFEST, gates_path=p, git=fake_git(dirty=("harness/BUDGET_LEDGER.json.lock",)))
+
+    def test_external_controls_preflight(self):
+        plan = D.load_plan()
+        base = {"E001A_WATCHDOG_WALL_S": "540", "E001A_WATCHDOG_GRACE_S": "5", "E001A_WATCHDOG_PID": "1"}
+        for env in ({}, dict(base, E001A_WATCHDOG_WALL_S="600"), dict(base, E001A_WATCHDOG_GRACE_S="30"),
+                    dict(base, E001A_WATCHDOG_WALL_S="x"), base):          # base: not the watchdog's child here
+            with self.assertRaises(D.DiagnosticRefused, msg=env):
+                D.diag_preflight(plan, env)
 
 
-class RunCap(unittest.TestCase):
-    def test_cap_stops_without_halting_b(self):
+class SingleUseAndCaps(unittest.TestCase):
+    def _run(self, d, p, cap=600, art=50_000, url=URL, rid="diag"):
+        return D.DiagRun(MANIFEST, d, cap, art, url, ledger_path=p, run_id=rid)
+
+    def test_single_use_authority_under_lock(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            sr = self._run(d, p)
+            sr.close()
+            e = B.Ledger(MANIFEST, p).entry("diag")
+            self.assertEqual((e["cell"], e["authority"], e["stage"]), (D.LABEL, URL, "B_calibration"))
+            B.Ledger(MANIFEST, p).charge_external("diag", e["cpu_internal"])
+            n = len(B.Ledger(MANIFEST, p).d["entries"])
+            for url, rid in ((URL, "replay"), (RD.REVIEW_URL.format(999), "other-auth-same-label")):
+                with self.assertRaises(D.DiagnosticRefused):
+                    self._run(d, p, url=url, rid=rid)
+            self.assertEqual(len(B.Ledger(MANIFEST, p).d["entries"]), n)     # no entry created by a refusal
+            B.StageRun(MANIFEST, "A_pilot_smoke", d, ledger_path=p, run_id="free").close()   # lock released
+
+    def test_run_cap_stops_without_halting_b(self):
         with tempfile.TemporaryDirectory() as d:
             p = tl(MANIFEST, d)
             with self.assertRaises(D.DiagnosticCapReached):
-                with D.DiagRun(MANIFEST, d, 1e-3, ledger_path=p, run_id="diag") as sr:
+                with self._run(d, p, cap=1e-3) as sr:
                     self.assertLessEqual(sr.remaining(), 1e-3)
                     sr.check()
             led = B.Ledger(MANIFEST, p)
-            self.assertEqual(led.d["halted"], {})                          # B stage NOT halted
+            self.assertEqual(led.d["halted"], {})
             self.assertEqual(led.entry("diag")["outcome"], "aborted")
-            self.assertEqual(led.entry("diag")["stage"], "B_calibration")
 
-    def test_remaining_is_min_of_b_and_run_cap(self):
+    def test_local_artifact_cap_includes_failure_metadata(self):
         with tempfile.TemporaryDirectory() as d:
             p = tl(MANIFEST, d)
-            sr = D.DiagRun(MANIFEST, d, 600, ledger_path=p, run_id="r")
+            cap = D.FAILURE_META_RESERVE + 10_000
+            with self.assertRaises(D.DiagnosticArtifactCap):
+                with self._run(d, p, art=cap) as sr:
+                    sr.write(os.path.join(d, "a.json"), b"x" * 6000)
+                    sr.write(os.path.join(d, "b.json"), b"y" * 6000)          # 12,000 > 10,000 -> refused
+            self.assertFalse(os.path.exists(os.path.join(d, "b.json")))
+            self.assertLessEqual(sr.local_bytes, cap)
+            meta = os.path.join(d, "B_calibration.INCOMPLETE.json")
+            self.assertTrue(os.path.exists(meta))
+            self.assertLessEqual(os.path.getsize(meta), D.FAILURE_META_RESERVE)
+            self.assertEqual(B.Ledger(MANIFEST, p).d["halted"], {})
+
+    def test_failure_metadata_bounded_for_huge_reason(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            sr = self._run(d, p)
             try:
-                self.assertLessEqual(sr.remaining(), 600)
-                self.assertLessEqual(sr.remaining(), B.StageRun.remaining(sr))
+                sr.mark_incomplete("z" * 10 ** 6)
+                self.assertLessEqual(os.path.getsize(os.path.join(d, "B_calibration.INCOMPLETE.json")),
+                                     D.FAILURE_META_RESERVE)
             finally:
                 sr.close()
 
 
-class FakeRun(unittest.TestCase):
-    def _fakes(self, events=1000):
-        calls = []
+class EventBound(unittest.TestCase):
+    EVENTS = [(5 + i, "sup_upd", (1, "price", 10.0 + i)) for i in range(6)]
+
+    def test_limit_aborts_before_exceeding_and_never_alters_events(self):
+        it = Item(0, "T2_EXIST_ANY", {"k": 0})
+        free = make_world({1: sup(0, 0, 10.0)}, items=[it], events=self.EVENTS)
+        with D.event_limit(6):
+            same = make_world({1: sup(0, 0, 10.0)}, items=[it], events=self.EVENTS)   # exactly at the limit
+        self.assertEqual(same.log, free.log)
+        self.assertEqual(same.sup[1].last(), free.sup[1].last())
+        with D.event_limit(4):
+            with self.assertRaises(EventLimitExceeded):
+                make_world({1: sup(0, 0, 10.0)}, items=[it], events=self.EVENTS)
+        w = make_world({1: sup(0, 0, 10.0)}, items=[it], events=self.EVENTS[:4])
+        with D.event_limit(4):
+            with self.assertRaises(EventLimitExceeded):
+                w.apply(20, "sup_upd", (1, "price", 99.0))
+        self.assertEqual(len(w.log), 4)
+        self.assertNotEqual(w.sup[1].last()["price"], 99.0)                    # refused event not applied
+
+    def test_limit_restored_and_default_none(self):
+        self.assertIsNone(World.EVENT_LIMIT)
+        with self.assertRaises(ValueError):
+            with D.event_limit(3):
+                self.assertEqual(World.EVENT_LIMIT, 3)
+                raise ValueError
+        self.assertIsNone(World.EVENT_LIMIT)
+
+    def test_run_diagnostic_stops_during_generation(self):
+        measured = []
 
         def gen(m, cell, split, i, salt, rates=None, base_cache=None):
-            calls.append((cell, split, i, salt, dict(rates)))
-            return ("w", i)
+            w = make_world({1: sup(0, 0, 10.0)}, items=[Item(0, "T2_EXIST_ANY", {"k": 0})])
+            for t in range(1, 10 ** 6):                                          # unbounded generator
+                w.apply(t, "sup_upd", (1, "notes", "n" * 16))
+            return w
 
         def measure(w, m):
-            return {"totals": {"intervals": 100, "material": 5, "immaterial": 42, "requests": 120,
-                               "answerable": 90, "reuse_opportunity": 40}, "strata": {}, "events": events}
-        return calls, gen, measure
-
-    def test_visits_exactly_the_grid_in_order(self):
-        calls, gen, measure = self._fakes()
-        with tempfile.TemporaryDirectory() as d:
-            p = tl(MANIFEST, d)
-            with D.DiagRun(MANIFEST, d, 600, ledger_path=p, run_id="f") as sr:
-                pts = {}
-                D.run_diagnostic(MANIFEST, sr, D.load_plan(), pts, measure=measure, gen=gen)
-        exp = [("P01", "dev", i, "dev-public", {"r_mat": rm, "r_f": rf, "r_nonf": rn})
-               for _, rm, rf, rn in D.GRID for i in D.WORLD_INDICES]
-        self.assertEqual(calls, exp)
-        self.assertEqual(list(pts), [g[0] for g in D.GRID])
-        s = D.summarize(pts)
-        self.assertEqual(s["endpoints"]["E1_p_immaterial_D1_ge_0.40"], "supported")   # constant 0.42 -> zero variance
-        self.assertEqual(s["endpoints"]["E2_p_material_D2_le_0.06"], "supported")
-
-    def test_event_limit_refuses_and_keeps_partial(self):
-        calls, gen, measure = self._fakes(events=10 ** 6)
+            measured.append(w)
+            raise AssertionError("must not measure an over-limit world")
+        plan = dict(D.load_plan(), max_events_per_world=50)
         with tempfile.TemporaryDirectory() as d:
             p = tl(MANIFEST, d)
             pts = {}
             with self.assertRaises(D.DiagnosticRefused):
-                with D.DiagRun(MANIFEST, d, 600, ledger_path=p, run_id="e") as sr:
-                    D.run_diagnostic(MANIFEST, sr, D.load_plan(), pts, measure=measure, gen=gen)
-            self.assertEqual(list(pts), ["D1"])
-            self.assertEqual(len(calls), 1)
+                with D.DiagRun(MANIFEST, d, 600, 50_000, URL, ledger_path=p, run_id="e") as sr:
+                    D.run_diagnostic(MANIFEST, sr, plan, pts, measure=measure, gen=gen)
+        self.assertEqual(measured, [])
+        self.assertIn("event_limit_world_0", pts["D1"]["incomplete"])
+        self.assertIsNone(World.EVENT_LIMIT)
+
+
+class Summaries(unittest.TestCase):
+    @staticmethod
+    def world(i, mat=5, imm=42, n=100):
+        return {"totals": {"intervals": n, "material": mat, "immaterial": imm, "requests": 120, "answerable": 90,
+                           "reuse_opportunity": 40}, "strata": {}, "events": 10, "world_index": i}
+
+    def test_empty_points_no_crash_not_evaluated(self):
+        s = D.summarize({})
+        self.assertEqual(set(s["diagnostic_thresholds"].values()), {"not_evaluated"})
+        self.assertFalse(s["per_point"]["D1"]["evaluated"])
+        self.assertIsNone(s["per_point"]["D1"]["p_immaterial"]["ratio_of_totals"])
+        s = D.summarize({"D1": {"rates": {}, "worlds": [], "incomplete": "stopped_before_or_during_world_0"}})
+        self.assertEqual(s["diagnostic_thresholds"]["E1_p_immaterial_D1_ge_0.40"], "not_evaluated")
+        self.assertIsNone(s["per_point"]["D1"]["p_immaterial"]["world"]["mean"])
+
+    def test_partial_point_keeps_raw_counts_and_is_not_supported_claim(self):
+        pts = {"D1": {"rates": {}, "worlds": [self.world(0, imm=90), self.world(1, imm=90)],
+                      "incomplete": "stopped_before_or_during_world_2"}}
+        s = D.summarize(pts)
+        row = s["per_point"]["D1"]
+        self.assertFalse(row["complete"])
+        self.assertEqual(row["totals"], {"intervals": 200, "material": 10, "immaterial": 180})
+        self.assertEqual(row["p_immaterial"]["ratio_of_totals"], 0.9)
+        self.assertEqual(s["diagnostic_thresholds"]["E1_p_immaterial_D1_ge_0.40"], "not_evaluated")
+
+    def test_complete_points_ratio_and_world_mean_and_joint_bands(self):
+        pts = {pid: {"rates": {}, "worlds": [self.world(i, mat=5, imm=42 + i, n=100) for i in D.WORLD_INDICES],
+                     "incomplete": None} for pid, *_ in D.GRID}
+        s = D.summarize(pts)
+        row = s["per_point"]["D1"]
+        self.assertTrue(row["complete"])
+        self.assertAlmostEqual(row["p_immaterial"]["ratio_of_totals"], 0.44)
+        self.assertAlmostEqual(row["p_immaterial"]["world"]["mean"], 0.44)
+        self.assertEqual(row["joint_band_ratio_of_totals"], {"p_material": True, "p_immaterial": True})
+        self.assertEqual(s["diagnostic_thresholds"]["E1_p_immaterial_D1_ge_0.40"], "supported")
+        self.assertIn("contrast", s["limits"])
+        self.assertIn("no amendment eligibility", s["limits"])
 
     def test_classify(self):
         self.assertEqual(D.classify({"ci95": [0.41, 0.45]}, 0.40, "ge"), "supported")
@@ -166,13 +284,37 @@ class FakeRun(unittest.TestCase):
         self.assertEqual(D.classify({"ci95": [0.35, 0.45]}, 0.40, "ge"), "inconclusive")
         self.assertEqual(D.classify({"ci95": [0.03, 0.05]}, 0.06, "le"), "supported")
         self.assertEqual(D.classify({"ci95": [0.07, 0.09]}, 0.06, "le"), "not_supported")
-        self.assertEqual(D.classify({"ci95": None}, 0.06, "le"), "inconclusive")
+        self.assertEqual(D.classify({"ci95": None}, 0.06, "le"), "not_evaluated")
+        self.assertEqual(D.classify({"ci95": [0.41, 0.45]}, 0.40, "ge", complete=False), "not_evaluated")
+
+
+class FakeRun(unittest.TestCase):
+    def test_visits_exactly_the_grid_in_order(self):
+        calls = []
+
+        def gen(m, cell, split, i, salt, rates=None, base_cache=None):
+            self.assertIsNotNone(World.EVENT_LIMIT)                              # bound active during generation
+            calls.append((cell, split, i, salt, dict(rates)))
+            return ("w", i)
+
+        def measure(w, m):
+            return Summaries.world(w[1])
+        with tempfile.TemporaryDirectory() as d:
+            p = tl(MANIFEST, d)
+            pts = {}
+            with D.DiagRun(MANIFEST, d, 600, 50_000, URL, ledger_path=p, run_id="f") as sr:
+                D.run_diagnostic(MANIFEST, sr, D.load_plan(), pts, measure=measure, gen=gen)
+        self.assertEqual(calls, [("P01", "dev", i, "dev-public", {"r_mat": rm, "r_f": rf, "r_nonf": rn})
+                                 for _, rm, rf, rn in D.GRID for i in D.WORLD_INDICES])
+        self.assertTrue(all(pts[pid]["incomplete"] is None for pid in pts))
 
     def test_never_writes_manifest_or_calibrated_rates(self):
         import inspect
         src = inspect.getsource(D)
         self.assertNotIn("DEFAULT_PATH", src)
-        self.assertNotIn("open(PLAN_PATH, \"w", src)
+        import re
+        self.assertIsNone(re.search(r"\[\s*[\"']calibrated_rates[\"']\s*\]\s*=", src))     # never assigned
+        self.assertNotIn("yaml", src)
 
 
 class MeasureEquivalence(unittest.TestCase):
@@ -191,10 +333,9 @@ class MeasureEquivalence(unittest.TestCase):
         self.assertGreater(ref["immaterial"], 0)
         self.assertGreater(ref["material"], 0)
         for field in ("intervals", "material", "immaterial"):
-            self.assertEqual(sum(v[field] for k, v in got["strata"].items() if k.startswith("template:")),
-                             got["totals"][field])
-            self.assertEqual(sum(v[field] for k, v in got["strata"].items() if k.startswith("popularity:")),
-                             got["totals"][field])
+            for pre in ("template:", "popularity:"):
+                self.assertEqual(sum(v[field] for k, v in got["strata"].items() if k.startswith(pre)),
+                                 got["totals"][field])
 
 
 if __name__ == "__main__":

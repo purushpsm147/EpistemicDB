@@ -58,7 +58,17 @@ class Request:
     gaps: dict = field(default_factory=dict)      # D1/D2/D4 flags
 
 
+class EventLimitExceeded(RuntimeError):
+    """Raised by World.apply when an explicitly set event limit would be exceeded."""
+
+
 class World:
+    # Abort-only workload guard (Order 003-R8): None (default; calibration and every stage)
+    # means no limit and NO behaviour change. When set (only by e001a.diagnostic.event_limit),
+    # applying an event that would make the log longer than the limit raises before the
+    # event is applied; no event is ever altered, skipped or reordered.
+    EVENT_LIMIT = None
+
     def __init__(self, cell_id, split, index, ticks):
         self.cell_id, self.split, self.index, self.T = cell_id, split, index, ticks
         self.sup = {}      # id -> Timeline(rec dict | None), rec has '_v' row version
@@ -275,6 +285,9 @@ class World:
 
     def apply(self, t, kind, p):
         """Apply one primitive event at tick t and append it to the log."""
+        lim = World.EVENT_LIMIT
+        if lim is not None and len(self.log) >= lim:
+            raise EventLimitExceeded(f"event limit {lim} reached before event {len(self.log) + 1}")
         self.log.append((t, kind, p))
         tbl = {"sup_upd": "sup", "sup_ins": "sup", "sup_del": "sup", "inv_upd": "inv", "inv_ins": "inv",
                "inv_del": "inv", "cert": "api", "edge": "graph"}.get(kind)

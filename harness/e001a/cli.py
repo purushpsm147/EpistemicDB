@@ -151,26 +151,28 @@ def cmd_dev_run(a, m):
 
 
 def cmd_diagnose_p01(a, m):
-    """Bounded P01 reachability diagnostic (e001a.diagnostic). Refused unless its dedicated
-    gate entry is opened by a separate director authorization; never writes calibrated rates."""
+    """Bounded P01 reachability diagnostic (e001a.diagnostic; exploratory, never calibration).
+    Refused unless the exact activation commit opens only its dedicated gate with exact
+    bindings; single use; never writes calibrated rates."""
     from . import diagnostic as D
-    plan, g = D.require_authority(m)
+    plan, g = D.require_authority(m)                  # binding + exclusive gates + activation commit
     _gated_ledger(a, m)
     points, status = {}, "diagnostic_complete"
-    with D.DiagRun(m, a.out, plan["cpu_cap_s"], ledger_path=a.ledger, require_reconciled_runs=True) as sr:
+    with D.DiagRun(m, a.out, plan["cpu_cap_s"], plan["artifact_cap_bytes"], g["authorized_by"],
+                   ledger_path=a.ledger, require_reconciled_runs=True) as sr:
+        D.diag_preflight(plan)
         B.preflight("B_calibration", sr.remaining(), out_dir=a.out)
         try:
             D.run_diagnostic(m, sr, plan, points)
         except (D.DiagnosticCapReached, D.DiagnosticRefused, R.OracleDisagreement) as e:
-            status = f"diagnostic_stopped: {type(e).__name__}: {e}"
+            status = f"diagnostic_stopped: {type(e).__name__}: {e}"[:2000]
         res = {"plan_id": plan["id"], "plan_sha256": D.plan_sha256(), "code_sha256": g["code_sha256"],
                "manifest_sha256": m["_sha256"], "authorized_by": g["authorized_by"], "status": status,
                "points": points, "summary": D.summarize(points), "calibrated_rates_written": False}
         _write_json(sr, "P01_diagnostic_result.json", res)
-        sr.set_outcome(plan["ledger_cell_label"], "diagnostic_complete" if status == "diagnostic_complete"
-                       else "diagnostic_stopped")
+        sr.set_outcome(D.LABEL, "diagnostic_complete" if status == "diagnostic_complete" else "diagnostic_stopped")
         _timing(sr, "P01_diagnostic.timing.json", sr.used())
-    print(json.dumps({"status": status, "summary": res["summary"]}, indent=1, default=str))
+    print(json.dumps({"status": status, "summary": res["summary"]["diagnostic_thresholds"]}, indent=1, default=str))
     return 0 if status == "diagnostic_complete" else 2
 
 

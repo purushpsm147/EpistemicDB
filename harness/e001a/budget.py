@@ -382,7 +382,8 @@ class StageRun:
     checkpointed into the ledger at every check, so an abrupt kill loses at most one unit.
     Artifact bytes are cumulative across all executions with metadata headroom reserved."""
 
-    def __init__(self, m, stage, out_dir, ledger_path=None, run_id=None, require_reconciled_runs=False):
+    def __init__(self, m, stage, out_dir, ledger_path=None, run_id=None, require_reconciled_runs=False,
+                 precheck=None):
         import time
         self.m, self.stage, self.out_dir = m, stage, out_dir
         self._in_with = False
@@ -397,6 +398,8 @@ class StageRun:
             self.led = Ledger(m, path)
             if require_reconciled_runs:
                 require_reconciled(self.led)        # under the same lock as the new run
+            if precheck is not None:
+                precheck(self.led)                  # e.g. single-use authority (diagnostic), same lock
         except Exception:
             self._lock.close()
             raise

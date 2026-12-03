@@ -1,15 +1,10 @@
 {
-  "_comment": "All execution stages closed. A_pilot_smoke was opened once under Order 003-A (review 6124415023) for manifest 3cb015cb...d65549 and executed once at gate head c3ceb0d (2026-12-01T03:06Z; result: not passed, see harness/artifacts/stageA_2026-12-01). It is closed again; any further execution needs a new director decision. B_calibration OPENED under Director Order 003-R6 (review 6163092640) for manifest 23b81d59...579d at reviewed head 8328d5d, bound to READINESS.json; all other gates closed. B is closed again when it completes or stops.",
+  "_comment": "All execution stages closed. A_pilot_smoke was opened once under Order 003-A (review 6124415023) for manifest 3cb015cb...d65549 and executed once at gate head c3ceb0d (2026-12-01T03:06Z; result: not passed, see harness/artifacts/stageA_2026-12-01). B_calibration was opened once under Director Order 003-R6 (review 6163092640) for manifest 23b81d59...579d at activation commit be88a1d and executed one cell (P01, 2026-12-03T03:16Z; result: failed_r_f_report_to_director; stop rule applied, no further cells; see harness/artifacts/stageB_2026-12-03). Both are closed again; any further execution needs a new director decision.",
   "A_pilot_smoke": {
     "open": false
   },
   "B_calibration": {
-    "open": true,
-    "manifest_sha256": "23b81d5933ab211e6d883c18f40c903d852b4cc40bb84056edcef7f3eddf579d",
-    "readiness_review_id": 6163092640,
-    "reviewed_head": "8328d5de3861833cd7902bfb6176fc1968b3c3c7",
-    "code_sha256": "76d4ecbd4f9f0e66bb07dcb224818b051099ace4cf36f44a96ea6d8943099736",
-    "authorized_by": "https://github.com/purushpsm147/EpistemicDB/pull/8#pullrequestreview-6163092640"
+    "open": false
   },
   "C_dev_tuning": {
     "open": false

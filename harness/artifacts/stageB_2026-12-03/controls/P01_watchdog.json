@@ -1,0 +1,33 @@
+{
+ "cmd": [
+  "python3",
+  "-s",
+  "-m",
+  "e001a.cli",
+  "calibrate",
+  "--cell",
+  "P01",
+  "--out",
+  "/home/user/EpistemicDB/harness/artifacts/stageB_2026-12-03/P01"
+ ],
+ "wall_limit_s": 7000.0,
+ "grace_s": 5.0,
+ "wall_seconds": 265.1152741789999,
+ "returncode": 2,
+ "watchdog_action": null,
+ "group_members_killed_after_exit": false,
+ "children_cpu_user_s": 242.305258,
+ "children_cpu_sys_s": 19.438088,
+ "children_cpu_total_s": 261.74334600000003,
+ "affinity": [
+  2
+ ],
+ "rlimit_fsize": [
+  67108864,
+  67108864
+ ],
+ "external_charge": {
+  "run_id": "B_calibration-1796267762036478072-887",
+  "charged": 261.74334600000003
+ }
+}

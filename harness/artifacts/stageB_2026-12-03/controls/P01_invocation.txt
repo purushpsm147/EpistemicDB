@@ -1,0 +1,4 @@
+cell=P01 remaining_B_s=36000 wall=7000 start=2026-12-03T03:16:01Z head=be88a1dc4655b0e7e117453c703ed7938b499bbf
+rc=2 end=2026-12-03T03:20:27Z tmp_entries=0
+{"run_id": "B_calibration-1796267762036478072-887", "cell": "P01", "outcome": "failed_r_f_report_to_director", "cpu_internal": 261.722651, "cpu_external": 261.74334600000003, "charged": 261.74334600000003, "bytes": 7062}
+B used 261.74334600000003 halted {}

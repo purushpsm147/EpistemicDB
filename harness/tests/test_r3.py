@@ -35,10 +35,20 @@ def ledger_bytes(d):
     return (json.dumps(d, indent=1, sort_keys=True)).encode()
 
 
+def migration_snapshot():
+    """The repository ledger exactly as left by the AMENDMENT_01 migration: the active ledger
+    with only the first `entries_carried` entries (Order 003-R6: later executions, e.g. Stage B,
+    are append-only and must not alter the migration evidence; see Enacted)."""
+    with open(B.LEDGER_PATH) as fh:
+        d = json.load(fh)
+    n = d["manifest_history"][0]["entries_carried"]
+    d["entries"] = d["entries"][:n]
+    return d
+
+
 def pre_ledger(d, name="ledger.pre.json"):
     """Write the exact pre-migration ledger reconstructed from the enacted repository ledger."""
-    with open(B.LEDGER_PATH) as fh:
-        pre = AM.pre_migration_ledger(json.load(fh))
+    pre = AM.pre_migration_ledger(migration_snapshot())
     p = os.path.join(d, name)
     with open(p, "wb") as fh:
         fh.write(ledger_bytes(pre))
@@ -479,11 +489,12 @@ class EnactingPatch(unittest.TestCase):
                          "BUDGET_LEDGER.migrated.PROPOSED.json"):
                 with open(os.path.join(out, name), "rb") as a, open(os.path.join(self.COMMITTED, name), "rb") as b:
                     self.assertEqual(a.read(), b.read(), name)                       # historical proposal intact
-        # enacted active files are byte-identical to the reviewed proposal
-        for active, prop in ((M.DEFAULT_PATH, "e001a_manifest.PROPOSED.yaml"),
-                             (B.LEDGER_PATH, "BUDGET_LEDGER.migrated.PROPOSED.json")):
-            with open(active, "rb") as a, open(os.path.join(self.COMMITTED, prop), "rb") as b:
-                self.assertEqual(a.read(), b.read(), active)
+        # enacted active manifest, and the ledger as left by the migration, are byte-identical
+        # to the reviewed proposal (later appended executions are checked in Enacted)
+        with open(M.DEFAULT_PATH, "rb") as a, open(os.path.join(self.COMMITTED, "e001a_manifest.PROPOSED.yaml"), "rb") as b:
+            self.assertEqual(a.read(), b.read())
+        with open(os.path.join(self.COMMITTED, "BUDGET_LEDGER.migrated.PROPOSED.json"), "rb") as b:
+            self.assertEqual(ledger_bytes(migration_snapshot()), b.read())
         diff = open(os.path.join(self.COMMITTED, "manifest.diff")).read()
         changed = [l for l in diff.splitlines() if l.startswith(("+", "-")) and not l.startswith(("+++", "---"))]
         self.assertEqual(len([l for l in changed if l.startswith("-")]), 3)
@@ -519,10 +530,16 @@ class Enacted(unittest.TestCase):
                              "amendment": "E001A-AMENDMENT-01-BUDGET", "owner_approval": OWNER,
                              "director_verification": DIRECTOR, "charged_cpu_s_at_migration": 193.52109,
                              "entries_carried": 4})
-        self.assertEqual([e["run_id"] for e in d["entries"]],
+        carried = d["entries"][:4]
+        self.assertEqual([e["run_id"] for e in carried],
                          ["stageA_2026-12-01", "profiling-003R-P1", "profiling-003R-P2", "profiling-003R2-Q1"])
+        self.assertAlmostEqual(sum(e["charged"] for e in carried), 193.52109, places=5)
+        # executions after the migration (Order 003-R6 Stage B) are appended only: B stage,
+        # new run ids, every one externally reconciled
+        later = d["entries"][4:]
+        self.assertTrue(all(e["stage"] == "B_calibration" for e in later))
+        self.assertFalse({e["run_id"] for e in later} & {e["run_id"] for e in carried})
         self.assertTrue(all(e["cpu_external"] is not None for e in d["entries"]))
-        self.assertAlmostEqual(sum(e["charged"] for e in d["entries"]), 193.52109, places=5)
         self.assertFalse(d["pilot"]["passed"])                                   # original FAIL preserved
         led = B.Ledger(NEW_ACTIVE)                                               # opens under the amended manifest
         self.assertAlmostEqual(led.used("A_pilot_smoke"), 193.52109, places=5)
@@ -539,10 +556,11 @@ class Enacted(unittest.TestCase):
             r = AM.enact_01(root)
             self.assertEqual(r["new_manifest_sha256"], AM.NEW_SHA256_01)
             for rel, active in (("docs/research/e001a_manifest.yaml", M.DEFAULT_PATH),
-                                (AM.PROTOCOL_PATH_REL, os.path.join(EnactingPatch.REPO, AM.PROTOCOL_PATH_REL)),
-                                ("harness/BUDGET_LEDGER.json", B.LEDGER_PATH)):
+                                (AM.PROTOCOL_PATH_REL, os.path.join(EnactingPatch.REPO, AM.PROTOCOL_PATH_REL))):
                 with open(os.path.join(root, rel), "rb") as a, open(active, "rb") as b:
                     self.assertEqual(a.read(), b.read(), rel)
+            with open(os.path.join(root, "harness/BUDGET_LEDGER.json"), "rb") as a:
+                self.assertEqual(a.read(), ledger_bytes(migration_snapshot()))
 
     def test_enact_01_refusal_changes_nothing(self):
         with tempfile.TemporaryDirectory() as d:

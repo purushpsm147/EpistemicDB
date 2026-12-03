@@ -35,6 +35,17 @@
    "ref": "Order 003-R2 calibration-path profiling (synthetic), charged to remaining A budget external watchdog",
    "run_id": "profiling-003R2-Q1",
    "stage": "A_pilot_smoke"
+  },
+  {
+   "bytes": 7062,
+   "cell": "P01",
+   "charged": 261.74334600000003,
+   "cpu_external": 261.74334600000003,
+   "cpu_internal": 261.722651,
+   "outcome": "failed_r_f_report_to_director",
+   "ref": "/home/user/EpistemicDB/harness/artifacts/stageB_2026-12-03/P01 external watchdog RUSAGE_CHILDREN",
+   "run_id": "B_calibration-1796267762036478072-887",
+   "stage": "B_calibration"
   }
  ],
  "halted": {},

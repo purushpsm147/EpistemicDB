@@ -1,5 +1,7 @@
 # E001a minimal deterministic harness (ENG-01, G03)
 
+> **E001a STOPPED before confirmatory stages** (Director Order 003-R11, review 6175837044). See `docs/research/E001A_CLOSEOUT.md`. All execution gates are closed; the artifacts under `harness/artifacts/` are immutable evidence.
+
 Implements the accepted preregistration [`docs/research/E001A_PROTOCOL.md`](../docs/research/E001A_PROTOCOL.md)
 (v4 + binding director addendum, review 6106490580) and its manifest
 [`docs/research/e001a_manifest.yaml`](../docs/research/e001a_manifest.yaml). This is an experiment harness only.

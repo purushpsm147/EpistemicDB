@@ -31,6 +31,9 @@ Access date: 2026-12-04. Network: the existing personal "EpistemicDB" environmen
 | Partial-database / completeness framing | Razniewski & Nutt PVLDB 2011 | doi:10.14778/3402707.3402715 | framing only; **theorem/complexity details [Q]** |
 | PostgreSQL row-level security; Zelkova; Levy 1996; Doyle; first-order undecidability | R01 | — | **[Q]**: not relied on |
 
-**Machine checks** (`proofs/`, run 2026-12-04 with `z3-solver` 5.4.2 Python bindings; output 16/16 PASS):
+**Machine checks** (`proofs/`, run 2026-12-04 with `z3-solver` 5.4.2 Python bindings; 25/25 PASS in total):
 - `reuse_soundness.smt2` → unsat (Theorem 1 core step).
-- `check_core.py` → C1 sat, T1 unsat, C3 sat, C5 sat, C2 sat, C2′ unsat; exact arithmetic for WE1/WE3 and the Bayes examples.
+- `check_core.py` (16/16) → C1 sat, T1 unsat, C3 sat, C5 sat, C2 sat, C2′ unsat; exact arithmetic for WE1/WE3 and the Bayes examples.
+- `check_extensions.py` (9/9; Part II) → X1 sat, X2 unsat, X3 unsat, X4 sat, X5 unsat, X5′ sat, X6 unsat, X7 sat, X7′ unsat.
+
+**Part II citations** reuse rows above: E001a §3.5 (token rule), §4.3a, §5.3; Berenson et al. §4 (read skew); RES-01 [META] for irrelevant updates (Blakeley et al.; Elkan; Levy & Sagiv) and early cutoff (Mokhov et al.). No new external source was added in Part II.

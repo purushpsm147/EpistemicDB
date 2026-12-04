@@ -36,4 +36,9 @@ Access date: 2026-12-04. Network: the existing personal "EpistemicDB" environmen
 - `check_core.py` (16/16) → C1 sat, T1 unsat, C3 sat, C5 sat, C2 sat, C2′ unsat; exact arithmetic for WE1/WE3 and the Bayes examples.
 - `check_extensions.py` (9/9; Part II) → X1 sat, X2 unsat, X3 unsat, X4 sat, X5 unsat, X5′ sat, X6 unsat, X7 sat, X7′ unsat.
 
+- `check_gemini.py` (7/7; external-review verification) → G1 unsat, G1′ sat, G2 sat, G3 unsat, G3′ sat, G4 sat, G5 sat. Total across files: 32/32.
+- Write skew (A5B) under snapshot isolation: Berenson et al. **[FT]** §4.2 ("Write Skew (A5B) obviously can occur in a Snapshot Isolation history"), Remark 9, Table 4 (p. 9).
+- Non-determinism of "deterministic" LLM settings: Atil et al., arXiv:2408.04667v5 [ABS].
+- E001 R10 figures and Order 003-R11 wording: PR #8 (repository record).
+
 **Part II citations** reuse rows above: E001a §3.5 (token rule), §4.3a, §5.3; Berenson et al. §4 (read skew); RES-01 [META] for irrelevant updates (Blakeley et al.; Elkan; Levy & Sagiv) and early cutoff (Mokhov et al.). No new external source was added in Part II.

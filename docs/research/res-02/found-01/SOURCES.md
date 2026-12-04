@@ -36,7 +36,8 @@ Access date: 2026-12-04. Network: the existing personal "EpistemicDB" environmen
 - `check_core.py` (16/16) → C1 sat, T1 unsat, C3 sat, C5 sat, C2 sat, C2′ unsat; exact arithmetic for WE1/WE3 and the Bayes examples.
 - `check_extensions.py` (9/9; Part II) → X1 sat, X2 unsat, X3 unsat, X4 sat, X5 unsat, X5′ sat, X6 unsat, X7 sat, X7′ unsat.
 
-- `check_gemini.py` (7/7; external-review verification) → G1 unsat, G1′ sat, G2 sat, G3 unsat, G3′ sat, G4 sat, G5 sat. Total across files: 32/32.
+- `check_gemini.py` (16/16; external-review verification) → G1 unsat, G1′ sat, G2 sat, G3 unsat, G3′ sat, G4 sat, G5 sat, G6 unsat, G7 unsat, G7′ sat; exact arithmetic of the external worked examples. Total across files: 41/41.
+- External-review part 2: DBSP, Budiu et al., arXiv:2203.16684v1 [ABS] (efficient IVM incl. non-monotonic recursion); Geerts & Poggi, J. Applied Logic 8(2):173–185, 2010, doi:10.1016/j.jal.2009.09.001 [META]; Amsterdamer, Deutch, Tannen, PODS 2011, pp. 153–164, doi:10.1145/1989284.1989302 [META]; Dalvi & Suciu, VLDB J. 16(4):523–544, doi:10.1007/s00778-006-0004-3 [META].
 - Write skew (A5B) under snapshot isolation: Berenson et al. **[FT]** §4.2 ("Write Skew (A5B) obviously can occur in a Snapshot Isolation history"), Remark 9, Table 4 (p. 9).
 - Non-determinism of "deterministic" LLM settings: Atil et al., arXiv:2408.04667v5 [ABS].
 - E001 R10 figures and Order 003-R11 wording: PR #8 (repository record).

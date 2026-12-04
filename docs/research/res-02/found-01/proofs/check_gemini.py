@@ -85,5 +85,41 @@ deny = lambda rs: Or([And(r["p"], r["m"], Not(r["vu"])) for r in rs])
 s.add(slice_equal(S1, S2, "vu"), deny(S1) != deny(S2))
 check("G5 deny computed from data-dependent regions reveals hidden-row existence", s, sat)
 
+# ---- Part 2 of the external review (§5 cost model and worked examples) ----
+from z3 import Reals, Implies as Imp
+from fractions import Fraction as F
+
+Cret, Cm, Cv, Crec, p, al, alraw, L = Reals("Cret Cm Cv Crec p al alraw L")
+dom = And(Cret >= 0, Cm >= 0, Cv >= 0, Crec > 0, p >= 0, p <= 1, al >= 0, alraw >= 0, L >= 0)
+val_gem = Cret + Cm + Cv + (1 - p) * Crec + p * al * L          # Gemini's validate arm (Cm already /N)
+rec = Crec + alraw * L
+ineq_gem = p * Crec > Cret + Cm + Cv + (p * al - alraw) * L
+
+# G6: Gemini's inequality is algebraically equivalent to comparing ITS two formulas.
+s = Solver(); s.add(dom, (val_gem < rec) != ineq_gem)
+check("G6 Gemini cost inequality matches its own expected-cost formulas (algebra)", s, unsat)
+
+# G7: but its validate arm omits (1-p)*alraw*L (recompute after a failed validation can also be wrong).
+val_fix = val_gem + (1 - p) * alraw * L
+ineq_fix = p * Crec > Cret + Cm + Cv + p * (al - alraw) * L
+s = Solver(); s.add(dom, (val_fix < rec) != ineq_fix)
+check("G7 corrected condition p*Crec > Cret+Cm/N+Cv+p(al-alraw)L matches the corrected arms", s, unsat)
+s = Solver(); s.add(dom, ineq_gem != ineq_fix)
+check("G7' Gemini's and the corrected condition differ when alraw>0 and p<1", s, sat)
+
+# Exact arithmetic of Gemini worked examples (illustrations, not benchmarks).
+ex = [
+    ("Ex1 validate-then-recompute", F(1, 1000) + F(2, 1000) + F(1, 1000) + F(15, 100) * F(120, 1000), F(22, 1000)),
+    ("Ex1 reduction vs recompute", 1 - F(22, 1000) / F(120, 1000), F(49, 60)),          # 81.67%
+    ("Ex1 blind TTL", F(1, 1000) + F(5, 100) * 5, F(251, 1000)),
+    ("Ex2 EVSI incident", F(20, 100) * 2000, F(400)),
+    ("Ex2 EVSI FAQ", F(20, 100) * 2, F(2, 5)),
+    ("Ex3 validate-then-recompute", F(2, 10000) * 2 + F(3, 10000) + F(8, 10) * F(5, 10000), F(11, 10000)),
+]
+for name, got, want in ex:
+    ok = got == want
+    results.append(ok)
+    print(f"{'PASS' if ok else 'FAIL'}  {name}: {got} (= {float(got):.4f}) expected {want}")
+
 print(f"\n{sum(results)}/{len(results)} checks passed")
 raise SystemExit(0 if all(results) else 1)

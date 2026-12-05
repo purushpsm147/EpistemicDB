@@ -43,3 +43,8 @@ Access date: 2026-12-04. Network: the existing personal "EpistemicDB" environmen
 - E001 R10 figures and Order 003-R11 wording: PR #8 (repository record).
 
 **Part II citations** reuse rows above: E001a §3.5 (token rule), §4.3a, §5.3; Berenson et al. §4 (read skew); RES-01 [META] for irrelevant updates (Blakeley et al.; Elkan; Levy & Sagiv) and early cutoff (Mokhov et al.). No new external source was added in Part II.
+
+**PF0 pass (Orders 008/009, 2026-12-05).**
+- No new literature was read, and no SMT checks were added (Order 009). Proof files are unchanged.
+- The PostgreSQL transaction-isolation documentation (repeatable-read snapshot vs serializable anomaly prevention with retries) was checked by the Director in the Order 008 review, not by RES-02. It is cited as director-verified.
+- PF1 route prices come from Anthropic's model table as cached in the Claude API skill on 2026-11-03: claude-opus-5-5 $4/$20, claude-haiku-5-5 $0.10/$0.50 per MTok. They must be re-verified at approval. They are planning inputs, not evidence.

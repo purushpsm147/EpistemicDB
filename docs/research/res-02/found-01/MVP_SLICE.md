@@ -1,171 +1,185 @@
-# FOUND-01 — Buildable path: schema, API, LLM contract, MVP and first vertical slice
+# FOUND-01 — Contract, schema and product-foundation milestones (PF0–PF4)
 
-This document is the companion to `FOUNDATION.md` (definitions §2, decision DR-01 §5). It is design only and is **not** authorization to build. Any implementation requires a later explicit order.
+This document is the companion to `FOUNDATION.md` (definitions §2, scope/authorization contract §2.7, DR-01 §5). **It is design only and is not authorization to build or run anything.**
+- Revised per Order 008 (binding corrections) and Order 009 (utility-first sequencing).
+- The S1/S2 ordering of the previous revision is **replaced** by PF0–PF4 (§5). The previous text is preserved in git history.
+- PF0 fixtures: `S0_FIXTURES.md`. PF1 plan: `PF1_PILOT_PLAN.md`.
 
-## 1. Minimal logical schema (PostgreSQL realization of the formal core)
+## 1. Minimal logical schema (PF2 realization of the contract)
 
 ```sql
--- Sources and their declared regimes (FOUNDATION §2.1)
+-- Sources, regimes and completeness (FOUNDATION §2.1, AM1)
 source(source_id PK, kind TEXT, versioning TEXT CHECK (versioning IN ('snapshot','token','current')),
-       adapter TEXT, schema_version TEXT)
+       schema_version TEXT, token_epoch BIGINT NULL)            -- epoch changes on restore/reset/wrap (Part II §1)
+replica_watermark(source_id FK, source_version TEXT, ingested_upto TEXT, observed_at TIMESTAMPTZ) -- K-ingest
 completeness_contract(contract_id PK, source_id FK, region_predicate TEXT, authority TEXT,
-       valid_from TIMESTAMPTZ, valid_to TIMESTAMPTZ)          -- an input, never inferred
+       valid_from TIMESTAMPTZ, valid_to TIMESTAMPTZ)            -- K-world: an input, never inferred
+policy_region(region_id PK, source_id FK, descriptor TEXT, policy_version TEXT) -- STATIC descriptors only (AM4)
 
--- Receipted reads; empty results are observations too (§2.2)
-observation(obs_id PK, source_id FK, query_text TEXT, query_hash BYTEA, params JSONB,
-       snapshot TEXT,               -- version, token value, or read time for 'current'
+-- Immutable canonical receipts (A0, AM9); empty results are observations too
+observation(obs_id PK, source_id FK, query_text TEXT, params_canonical JSONB, semantics JSONB, -- bag/set, order, NULL, collation, tz
+       snapshot TEXT NOT NULL,                                  -- named source snapshot (version or token epoch:value)
        read_completeness TEXT CHECK (read_completeness IN ('complete','truncated','filtered','unknown')),
-       principal TEXT, result_hash BYTEA, result_ref TEXT, row_count INT, acl_version TEXT,
+       principal TEXT, policy_version TEXT, result_canonical BYTEA, result_hash BYTEA, -- hash = collision-resistance assumption
        observed_at TIMESTAMPTZ)
 
 derivation(deriv_id PK, kind TEXT CHECK (kind IN ('sql','rule','checker','llm','human')),
-       version TEXT, code_hash BYTEA, deterministic BOOL)
+       template_id TEXT, code_hash BYTEA, schema_version TEXT, params_canonical JSONB,
+       model_identity TEXT NULL,                                -- immutable snapshot id or 'unknown'; never a floating alias (AM7)
+       prompt_hash BYTEA NULL, deterministic BOOL)
 
-claim(claim_id PK, statement TEXT, formal_expr TEXT NULL,        -- phi_c, e.g. a boolean SQL query
+claim(claim_id PK, statement TEXT, formal_expr TEXT NULL,
        kind TEXT CHECK (kind IN ('observation','derived','hypothesis','generated','conflict','unknown')),
-       value JSONB, deriv_id FK, scope_obs BIGINT[],            -- Q_c as observation ids
-       world_scope TEXT CHECK (world_scope IN ('source','contract')), contract_ids BIGINT[],
-       expiry TIMESTAMPTZ NULL, uncertainty JSONB,              -- {type: none|interval|estimate|unknown, ...}
+       entailment TEXT CHECK (entailment IN ('derivation_checked','checker_accepted','unverified')),
+       value JSONB, deriv_id FK,
+       scope_kind TEXT CHECK (scope_kind IN ('global','viewer')), scope_principal TEXT NULL, -- AM2
+       policy_version TEXT, schema_version TEXT,
+       absence_level TEXT NULL CHECK (absence_level IN ('absent_in_source','absent_in_world')), -- AM1
+       contract_ids BIGINT[], expiry TIMESTAMPTZ NULL, uncertainty JSONB,
        created_by TEXT, created_at TIMESTAMPTZ)
-claim_dependency(claim_id FK, depends_on FK)                   -- derived-of-derived
+dependency_edge(claim_id FK, edge_type TEXT CHECK (edge_type IN ('POINT','PREDICATE')), -- AM9
+       obs_id FK, source_id FK, region_ids BIGINT[])            -- static policy regions covered
+claim_parent(claim_id FK, parent_claim_id FK)
 validation_event(event_id PK, claim_id FK, at TIMESTAMPTZ,
-       method TEXT CHECK (method IN ('replay','token','witness','materiality','recompute','checker')),
+       method TEXT CHECK (method IN ('replay','token','witness','materiality','recompute_compare','checker')),
        outcome TEXT CHECK (outcome IN ('valid','invalidated','unverifiable')),
-       snapshot TEXT, cost_tokens INT, cost_ms INT, counter_evidence_ref TEXT NULL)
-representation(rep_id PK, target_kind TEXT, target_id BIGINT, level TEXT, tokens INT, text TEXT,
-       expands_to BIGINT[])                                    -- Prop. 3.1: always linked to originals
-embedding(rep_id FK, vec VECTOR)                               -- pgvector, recall only; never a validity signal
+       snapshot TEXT, cost_tokens INT, cost_ms INT, counter_evidence_obs BIGINT NULL)
+representation(rep_id PK, target_kind TEXT, target_id BIGINT, level TEXT, text TEXT,
+       expands_to BIGINT[])                                     -- Prop. 3.1: always linked to originals
+-- optional, PF2+ only when retrieval needs it: embedding(rep_id FK, vec VECTOR) -- never a validity signal
 ```
 
 **Invariants (implementation-neutral).**
-- **I1** A claim with kind `derived` has a deterministic `deriv_id` and non-empty scope observations, all `complete`.
-- **I2** No serve returns status `valid` unless a validation event at the serve snapshot (or an unchanged-token check) satisfies Theorem 1's A1–A6. Otherwise the status is `stale`, `historical@σ`, `unverifiable` or `unknown`.
-- **I3** `world_scope = 'contract'` requires every scope region to be covered by a contract valid at the snapshot.
-- **I4** Claims of kind `generated` are never promoted except through a checker or a registered derivation.
-- **I5** Authorization is evaluated per serve over Reg(Q_c) ∪ the representation's sources. If anything is unreadable, the result is deny [POL].
-- **I6** Claim publication, its observations and its first validation event commit atomically.
+- **I1** A claim with kind `derived` has a deterministic derivation, non-empty `PREDICATE`/`POINT` edges, and all scope observations `complete`. **Registration recomputes or checks v from the canonical receipts (A0).**
+- **I2** No serve returns `valid@σ` unless Theorem 1's A0–A6 hold at σ (validators per FOUNDATION §2.3). Otherwise the label is `stale`, `historical@σ`, `unverifiable` or `unknown`.
+- **I3** `absence_level = 'absent_in_world'` requires contracts covering every scope region, valid at σ. `absent_in_source` requires `complete` reads at a named snapshot. A replica claim additionally needs K-ingest correspondence.
+- **I4** A `viewer` claim is never served as `global` and never carries `absent_in_world`. Scope, policy version and schema version are part of claim identity (AM2).
+- **I5** Kind `generated` is never promoted except through a checker or a registered deterministic derivation. `inputs_unchanged@σ` is a freshness label only (AM11).
+- **I6** Serve-time authorization follows FOUNDATION §2.7 in full: static descriptors; transitive reauthorization of dependencies, representations, handles, metadata and cached responses; generic indistinguishable deny/unknown; no hidden ids/counts/reasons/diagnostics; principal-partitioned reuse.
+- **I7** Claim publication, its receipts and its first validation event commit atomically.
+- **I8** Serving is read-only advice, `valid@σ` (a named snapshot). No external action is gated by a claim (C12).
+- **I9** Conflicting evidence is preserved. If the authorized budget cannot carry all required competing evidence, the output is a qualified `unknown` (AM12).
 
-## 2. Validity state machine
+## 2. Labels (separate axes) and transitions
+
+| Axis | Values |
+|---|---|
+| kind | observation, derived, hypothesis, generated, conflict, unknown |
+| entailment | derivation_checked, checker_accepted, unverified |
+| freshness | `valid@σ`, `stale`, `historical@σ`, `inputs_unchanged@σ` (generated only), `unverifiable` |
+| scope | `global`, `viewer(p)`, with source ids and named snapshots per source (no fabricated joint snapshot) |
+| absence | `absent_in_source@σ`, `absent_in_world` (contract), none |
 
 ```
-proposed ──derive/check──▶ valid@σ ──token change │ expiry │ ver(f) change │ contract lapse──▶ stale
-stale ──replay/token/materiality ok──▶ valid@σ'      stale ──replay shows change──▶ invalidated (+counter-evidence)
-stale ──source unreachable │ feed gap │ truncated │ filtered──▶ unverifiable  (serve only as historical@σ, if authorized)
-generated ──checker accepts──▶ derived/valid@σ        generated ──checker rejects──▶ rejected
-any ──conflict detected──▶ adds conflict item (does not silently overwrite)
+registered (A0 check) ──▶ valid@σ ──token/replay change │ expiry │ ver(f) change │ contract lapse │ policy/schema change──▶ stale
+stale ──replay equal / direct value proof──▶ valid@σ'     stale ──replay differs──▶ invalidated (+authorized counter-evidence only)
+any ──source unreachable │ feed gap │ epoch change │ truncated │ filtered │ no consistent cut──▶ unverifiable → historical@σ (if authorized) or unknown
+generated ──checker accepts──▶ derived (checker_accepted)   generated ──inputs unchanged──▶ inputs_unchanged@σ (entailment stays unverified)
 ```
 
-## 3. Operations
+## 3. Operations (declarative: the agent owns planning)
 
-| Operation | Signature (sketch) | Semantics |
-|---|---|---|
-| `ingest` | `ingest(source, query, params, principal) → obs_id` | Executes or records a read and stores a receipt with read-completeness |
-| `assert_claim` | `assert_claim(statement, formal_expr?, derivation, scope_obs[], world_scope) → claim_id` | Checks I1/I3/I4; kind follows from the derivation |
-| `recall` | `recall(task, budget_tokens, principal, freshness: 'verified' \| 'labelled_historical_ok') → ContextPackage` | Ranks by task relevance (vector + structured filters); validates per policy; fits the budget; attaches expand handles |
-| `verify` | `verify(claim_id, policy) → Status` | Cheapest sound validator first (token → witness → replay), else recompute or abstain |
-| `invalidate` | triggered by token change, feed gap, `ver(f)` change or contract lapse | Moves the claim to `stale`; does not delete it |
-| `expand` | `expand(handle, budget) → items` | Returns originals or finer representations |
-| `contradictions` | `contradictions(claim_id, principal) → items` | Counter-evidence rows from replay diffs, plus conflicting claims |
+| Operation | Semantics |
+|---|---|
+| `ingest(source, query, params, principal)` | Executes or records a read and stores an immutable canonical receipt with read completeness and named snapshot |
+| `assert_claim(statement, formal_expr?, derivation, edges, scope_kind)` | Checks I1/I3/I4/I5. Kind and entailment follow from the derivation |
+| `recall(question, budget, principal, freshness)` | Returns an authorized package that fits the budget. Items are labelled on every axis and carry expand handles. Over-budget **authorized** items are listed as omitted; inaccessible items are never mentioned |
+| `verify(claim_id, principal)` | Cheapest sound validator first (Part II §6). Otherwise recompute and compare, or `unverifiable` |
+| `expand(handle, budget, principal)` | Reauthorizes, then returns originals or finer representations |
+| `contradictions(claim_id, principal)` | Returns only *authorized* conflicting evidence. Never signals unauthorized conflicts |
 
-Abstention is an **output status** (`unknown`, `unverifiable`, deny), not an operation.
+Abstention is an **output label** (`unknown`, `unverifiable`, deny), not an operation. **Not in v1:** planner, investigation policy, probabilistic engine, materiality synthesis (Order 009 boundary).
 
-## 4. LLM-facing contract (context package)
+## 4. LLM-facing package (corrected example)
+
+The previous example presented "no employee in X has admin" as a source-wide claim while the contractor partition was unreadable, and it listed that gap as a data-dependent notice. Both are corrected below:
 
 ```json
-{"budget_tokens": 1200, "principal": "agent:audit-bot", "as_of": "2026-12-04T10:00Z",
+{"request_time": "2026-12-04T10:00Z", "principal": "agent:audit-bot", "budget_bytes": 1600,
  "items": [
-  {"id": "c:4411", "kind": "derived", "status": "valid@directory:v812",
-   "text": "No employee in dept X has an admin role (directly or via groups).",
-   "scope": "directory: employees(dept='X'), group_members, role_bindings, role_implies",
-   "world_scope": "source", "not_covered": "HR hires not yet provisioned",
-   "basis": ["obs:9001", "obs:9002", "obs:9003", "obs:9004"], "expand": "x:4411"},
-  {"id": "c:4398", "kind": "generated", "status": "unverified",
-   "text": "Team lead says X was cleaned up last week.", "expand": "x:4398"},
-  {"id": "u:17", "kind": "unknown",
-   "text": "Contractor partition of X not readable by this principal; claim scope excludes it."}
+  {"id": "c:4411", "kind": "derived", "entailment": "derivation_checked",
+   "scope": {"kind": "viewer", "principal": "agent:audit-bot", "policy_version": "acl-v17",
+             "sources": [{"source": "directory", "snapshot": "v812"}]},
+   "freshness": "valid@directory:v812", "absence": "absent_in_source",
+   "text": "Within the directory partitions this principal can read (policy acl-v17), no employee of dept X holds an admin role directly or via groups, as of directory v812.",
+   "not_covered": ["partitions outside this principal's access (policy acl-v17)", "HR hires not yet provisioned (no completeness contract)"],
+   "expand": "x:4411"},
+  {"id": "c:4398", "kind": "generated", "entailment": "unverified", "freshness": "inputs_unchanged@chat:2026-12-03",
+   "text": "Team lead says X was cleaned up last week.", "expand": "x:4398"}
  ],
- "instructions": "status valid@σ means re-checked against the source at σ within 'scope'; it is not a statement about the world outside 'scope'. Cite item ids. Do not treat 'generated' items as facts."}
+ "omitted_authorized_items": [],
+ "instructions": "Labels are separate: 'valid@σ' means re-checked against the named source snapshot within 'scope'; it is not a statement about the world or about data outside your access. Treat 'generated' items as unverified assertions. Cite item ids."}
 ```
 
-**Query examples.**
-- `recall(task="Is anyone in X an admin?", budget=1200, principal=p)` → the package above, with one token read per scope region.
-- After a hire, `verify(c:4411)` → token changed → replay → `invalidated` with `counter_evidence_ref = directory:employees/e913`.
-- `contradictions(c:4411)` → `[obs row e913 (admin via group G7)]`.
-- `recall(..., freshness='labelled_historical_ok')` during a directory outage → `historical@v812`, never `valid@now`.
+Notes:
+- `request_time` is the request time, not a freshness claim. Each source carries its own snapshot (AM8).
+- The `not_covered` entries name only static policy facts (a policy version) and contract facts. They are identical whether or not hidden rows exist.
+- Budget is counted over the complete serialized package with a pinned counter (`S0_FIXTURES.md` §0).
 
-## 5. Staged MVP: existing components vs custom engine
+## 5. Product-foundation milestones (replacing S1/S2; Order 009)
 
-| Stage | Content | Components | Custom engine? |
+| Milestone | Content | Entry | Exit |
 |---|---|---|---|
-| S0 — paper fixtures | 12 hand-checkable scenarios (§6) as YAML with expected statuses | none | no |
-| S1 — vertical slice (§7) | Schema + gateway library + 3 adapters + context compiler; deterministic derivations; scripted agent | PostgreSQL, pgvector, triggers for region tokens, Python | no |
-| S2 — LLM in the loop | Real agent on the S1 workload; checker-backed claims; typed uncertainty; conflicts | + an LLM API (**needs spend approval**) | no |
-| S3 — product decision | Library vs gateway service vs database extension, from measured bottlenecks | — | only if S1/S2 show a need existing systems cannot meet (Constitution Art. VI) |
+| **PF0 — contract freeze** (this pass) | Definitions accepted by Order 008 + the Order 009 boundary; S0 hand-checkable fixtures (`S0_FIXTURES.md`) | Order 009 | Director acceptance closes the theory phase. No cosmetic review loops |
+| **PF1 — real-LLM contract pilot** | Paired arms A/B/C on static synthetic fixtures with a thin renderer; no database or caching (`PF1_PILOT_PLAN.md`) | Explicit PF1 order, a permitted model route and caps | Pilot report against predefined criteria. If B matches C at matched utility and cost, simplify to a conventional metadata contract or revise the abstraction |
+| **PF2 — minimal store** | One local PostgreSQL source, read-only scoped serving, 2–3 registered deterministic templates (existence/absence, aggregate), receipts/claims, **exact replay/recompute first**, compact context + expand, fail-closed authorization (§7). Tokens optional second, with every Part II §1 obligation. pgvector only if retrieval needs it | PF1 decision | All S0 fixtures + PF2 fixtures pass. Integration usefulness measured against strong baselines (§6) |
+| **PF3 — economics** | Measure real reuse opportunities. Compare exact replay **with reuse**, TTL/prompt caching and recompute (AM14). Optimize only evidenced bottlenecks | PF2 | Measured cost/reliability map. Spending requires approval |
+| **PF4 — architecture** | Choose library, gateway, extension or engine, and any distributed or probabilistic features, from workload evidence | PF3 | Decision record |
 
-## 6. Implementation-neutral acceptance criteria and cheap tests
+ENG-01 and the E001 G00–G05 record are unaffected. PF milestones are a separate product-foundation track.
 
-Every test is a hand-checkable fixture with ≤ 10 rows. It should pass against *any* implementation.
+## 6. Acceptance and baselines
 
-| AC | Fixture | Expected |
-|---|---|---|
-| AC1 | Absence claim; recorded rows unchanged; new matching row inserted (C1) | `stale` → `invalidated`, with counter-evidence = new row |
-| AC2 | Same, insert outside the predicate region | stays `valid` (token per region, or replay unchanged) |
-| AC3 | Absence from a source without a contract (C2) | `world_scope='source'`, with a `not_covered` note; never a world-level claim |
-| AC4 | Read with `filtered` / `truncated` (C3) | cannot support `derived` absence → `unknown` / recompute with pagination |
-| AC5 | Principal lacking a scope region (C4) | deny; no validity bit leaks |
-| AC6 | Rule version change (C5) | `stale`; recompute under the new version |
-| AC7 | Two-source claim read across an update (C6) | snapshot reads or recompute; never a mixed-state `valid` |
-| AC8 | Change-feed gap (C7) / source down (C8) | `unverifiable`; `historical@σ` only if allowed and authorized |
-| AC9 | Time-dependent claim crossing expiry (C11) | `stale` at expiry |
-| AC10 | LLM-generated claim with no checker (C10) | stays `generated`; never `valid` |
-| AC11 | Summary missing a detail needed by a new question (Prop. 3.1) | compiler expands to originals within budget, or reports `unknown` |
-| AC12 | Budget B | package ≤ B tokens; dropped items are listed by id |
+- **Fixture-level correctness (frozen in PF0):** AC1–AC13 in `S0_FIXTURES.md`, including paired hidden-world authorization fixtures. These are deterministic and implementation-neutral, and are kept separate from empirical performance.
+- **PF2-only fixtures, required before the corresponding feature exists:**
+  - token reset/restore/wrap → epoch invalidation;
+  - transactional rollback of a write and its bump;
+  - move between regions (old and new bumped);
+  - bulk/`TRUNCATE`/DDL/bypass → reject or epoch change.
+- **Baselines for PF2/PF3 (AM14):**
+  - exact replay **with reuse**;
+  - a full-recompute oracle;
+  - plain SQL;
+  - RAG/TTL where comparable.
 
-**End-to-end comparison (S1 workload).** Arms:
-- (a) plain vector RAG over documents and stored summaries;
-- (b) plain SQL agent (re-derive every time);
-- (c) exact replay of the recorded scope queries;
-- (d) TTL;
-- (e) A-on-C.
+  All run on the identical task list, authorization and freshness requirements. Costs include maintenance, fallback, expansion and abstention.
+- **Metric rules:** risk/coverage and utility metrics state their denominators and a minimum coverage. **Zero answered tasks never counts as safety or utility success.** AURC is used only once a meaningful ranking score exists (follow-up).
 
-Report CUAT, unsafe-serve, warranted and unwarranted abstention, latency, and evidence faithfulness (`FOUNDATION §3.4`). **Expected and acceptable outcome:** (b) matches (e) on correctness, so (e) must win on cost or latency, or on scope labelling, to justify itself.
-
-## 7. First vertical slice (proposal; bounded estimates)
-
-**Scenario:** privilege audit + incident lookup ("who has admin in X?", "is service S's database without a replica?", "which open incidents touch S?"). Three sources:
-- a PostgreSQL directory with region-token triggers (`token` regime);
-- a mock REST inventory with ETags (`snapshot`-like);
-- a markdown runbook folder with content hashes.
+## 7. PF2 minimal store: cut-down task list, effort and caps (proposal; not authorized)
 
 | # | Task | Estimate |
 |---|---|---|
-| T1 | Schema + invariants I1–I6 as constraints/tests | 1 day |
-| T2 | Adapters: Postgres (region tokens via triggers), REST (ETag), docs (hash) | 1.5 days |
-| T3 | Validators: token, witness, replay; recompute fallback; state machine | 1.5 days |
-| T4 | Context compiler: ranking (pgvector + filters), budget fit, expand handles, status labels | 1.5 days |
-| T5 | Fixtures AC1–AC12 + scripted (non-LLM) agent workload of ~50 tasks with an oracle | 1.5 days |
-| T6 | Baselines (a)–(d) and the cost ledger | 1 day |
+| T1 | Schema + invariants I1–I9 as constraints and tests; serving role without owner/`BYPASSRLS` | 1 day |
+| T2 | One local PostgreSQL source adapter with snapshot reads; exact canonical replay | 1 day |
+| T3 | 2–3 deterministic templates (existence/absence, count aggregate); A0 registration check; labels and transitions | 1 day |
+| T4 | Context package renderer + expand with transitive reauthorization; pinned budget counter | 1.5 days |
+| T5 | S0 fixtures as executable tests, plus paired hidden-world tests | 1.5 days |
+| T6 | Baselines (replay with reuse, recompute oracle, plain SQL) + cost ledger | 1 day |
+| T7 (optional, second) | Region tokens with all Part II §1 obligations + PF2-only fixtures | +1.5 days |
 
-**Total:** about 8 engineering days. Local CPU only, no GPU, < 1 GB, **$0** (no LLM calls in S1). S2 LLM runs need separate spend approval.
+**Total:** about 7 engineering days, or about 8.5 with tokens. This is a planning estimate, not an authorization. **Proposed caps:**
+- ≤ 2 CPU-hours total of test execution;
+- ≤ 2 GB storage (local PostgreSQL + synthetic data);
+- ≤ 4 GB RAM;
+- no network beyond package registries;
+- no LLM calls;
+- $0.
 
-**Stop / simplify triggers (decide after S1, or S2 for the starred items).**
-- **ST1.** If < 50% of the workload's recurring questions can be expressed as templates with declared scope → drop claim validation; keep receipts + context compiler (provenance labelling only).
-- **ST2.** If token validation is not cheaper than replay for most templates → drop tokens; replay only.
-- **ST3.** If CUAT(e) ≤ CUAT(b or c) at matched unsafe-serve on the S1 workload → stop claim reuse; keep scope labels if users value them [EMP].
-- **ST4 \*.** If LLM consumers ignore status labels (measured as citing `generated` items as facts at similar rates with and without labels) → fix the compiler format once; if there is still no effect, stop.
-- **ST5.** If no source in target workloads exposes tokens, snapshots or completeness contracts → the product reduces to labelled re-derivation; do not build validators.
+## 8. Simplification triggers and hard stop
 
-## 8. What needs empirical verification, and what to defer
+- **Hard stop (AM15, blocking):** any unauthorized disclosure, or any silently invalid, phantom or promoted claim, in any fixture or run. Stop and fix; this is never traded against savings.
+- **Provisional simplification triggers** (hypotheses, not scientific thresholds; Order 008). The failure of one mechanism never stops the whole project.
+  - **ST1:** < 50% of recurring questions fit templates with declared scope → keep receipts and labels, drop claim validation.
+  - **ST2:** tokens not cheaper than replay → replay only.
+  - **ST3:** no utility or cost gain at matched safety → simplify.
+  - **ST4:** labels ignored by models (measured in PF1) → revise the format once, then simplify.
+  - **ST5:** sources expose no snapshots or contracts → labelled re-derivation only.
 
-- **[EMP] in S1/S2:**
-  - real reuse validity rate p;
-  - C_v / C_r by template and access path;
-  - formalization rate of real questions;
-  - whether labels change LLM behaviour;
-  - receipt overhead.
-- **Defer:**
-  - probabilistic query evaluation (B);
-  - cross-source consistent cuts beyond single-source snapshots;
-  - distributed serving (CAP/PACELC; Constitution Art. IV);
-  - automatic materiality-predicate synthesis;
-  - natural-language → φ_c translation quality studies (H-R2).
+## 9. Follow-ups (nonblocking; Order 008)
+
+- AM6: materiality expressivity statement only; no certificate engine.
+- AM8: optional hints (estimated expansion cost, per-source watermark/age).
+- AM10: supersession and source retraction, distinct from viewer revocation.
+- AM13: digest-on-read vs token-on-write, an empirical trade-off; no universal O(1) or zero-overhead claims.
+- AM12 advanced: value-of-information expansion, prose conflict detection.
+- Also deferred: multi-source consistency, the probabilistic engine, advanced materiality, and LLM cache economics (PF3).

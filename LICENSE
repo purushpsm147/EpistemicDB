@@ -6,28 +6,34 @@ License text copyright © 2017 MariaDB Corporation Ab, All Rights Reserved.
 Licensor: EpistemicDB project owner (GitHub: purushpsm147), to the extent
 of the rights held or controlled by that owner.
 
-Licensed Work: The EpistemicDB first-party core software distributed with
-this license, including modifications and derivative works, except material
-expressly identified as licensed separately. Third-party material remains
-subject to its applicable license.
+Licensed Work: First-party EpistemicDB software expressly designated as
+covered by this License in a file-level notice or component-level licensing
+notice distributed with that software. This includes modifications and
+derivative works of such software, subject to applicable rights. No grant
+is made under this License for material not so designated. Third-party
+material and separately licensed components remain under their applicable
+terms.
 
 Additional Use Grant: You may make production use of the Licensed Work,
 including for internal operations and as a component of commercial or
-non-commercial applications, provided that you do not offer the Licensed
-Work, or a modified or derivative version of it, to third parties as a
-Competing Offering.
+non-commercial applications, provided that you do not offer a Competing
+Offering.
 
-A Competing Offering is a hosted, managed, or embedded product or service
-that provides third parties with the material knowledge-store, epistemic
-validation, provenance, context-compilation, or knowledge-reuse
-functionality of the Licensed Work as a substitute for using EpistemicDB
-itself. Merely using the Licensed Work to implement an application whose
-primary purpose is other than providing such infrastructure functionality
-to third parties is not a Competing Offering, even if the application is
-commercial. Internal deployment, including on a public cloud, and
-installation, consulting, or support for a customer's own deployment are
-permitted, provided they do not constitute offering a Competing Offering.
-Non-production use remains permitted under the Terms below.
+A Competing Offering is a product or service that uses the Licensed Work
+(including a modified or derivative version of it) and whose primary
+purpose is to provide third parties with general-purpose access to its
+core functionality as a substitute for using EpistemicDB itself, such
+as a managed EpistemicDB service or an equivalent packaged infrastructure
+product incorporating the Licensed Work.
+
+For clarity, using or embedding the Licensed Work in an application to
+deliver application-specific features is permitted, including in a
+commercial SaaS product, even when those features involve provenance,
+retrieval, context generation or knowledge management. Internal use,
+customer self-hosting on any cloud, and consulting, installation and
+support for a customer's own deployment are also permitted. These
+permissions do not extend to operating a Competing Offering as defined
+above. Non-production use remains permitted under the Terms below.
 
 Change Date: 2030-12-05 (or the earlier date required by the Terms below).
 Change License: GNU Affero General Public License, Version 3

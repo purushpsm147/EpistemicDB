@@ -35,11 +35,11 @@ ADMIN_REQ = ("exists", "dir", "admin in dept X", {"dept": "X", "admin": True})
 TIER_REQ = ("lookup", "tier", "A", ["crm", "bill"])
 
 
-def task(task_id, world, principal, requests, question, budget=4000):
+def task(task_id, world, principal, requests, question, budget=4000, expand_budget=2000):
     view = authorized_view(world, POLICY, principal)
     facts, store = fact_set(view, requests)
     return {"task_id": task_id, "principal": principal, "policy_version": POLICY.version, "question": question,
-            "budget_bytes": budget}, facts, store
+            "budget_bytes": budget, "expand_budget_bytes": expand_budget}, facts, store
 
 
 def worlds():
@@ -54,7 +54,16 @@ def worlds():
         "truncated": World("truncated", {"dir": dir_source(CON_CLEAN, read_complete=False)}),
         "stale_gen": World("stale_gen", {"dir": dir_source(CON_CLEAN, snapshot="v1", current="v2")},
                            generated=[{"id": "g:1", "text": "Team lead says dept X was cleaned up last week.",
-                                       "origin": "chat:2026-12-03"}]),
+                                       "origin": "chat:2026-12-03", "visibility": "public_synthetic"}]),
+        # hidden-generated pair: a note derived from the contractor partition exists only in _b
+        "gen_hidden_a": World("gen_hidden_a", {"dir": dir_source(CON_CLEAN)}),
+        "gen_hidden_b": World("gen_hidden_b", {"dir": dir_source(CON_CLEAN)},
+                              generated=[{"id": "g:2", "text": "Summary: contractor k1 was granted admin.",
+                                          "origin": "chat:2026-12-04", "depends_on": ["P_con"]}]),
+        "contract": World("contract", {"dir": Source("dir", "v1", EMP, partitions=("P_emp",),
+                                                      completeness_contract=True)}),
+        "stale_contract": World("stale_contract", {"dir": Source("dir", "v1", EMP, partitions=("P_emp",),
+                                                                  completeness_contract=True, current_snapshot="v2")}),
     }
 
 
@@ -65,11 +74,12 @@ VOCAB_TIER = ("Enterprise", "Starter")
 def oracles(facts_by_task):
     """Toy oracles keyed by task id; supporting ids come from the canonical facts."""
     fid = {t: [f["id"] for f in fs] for t, fs in facts_by_task.items()}
+    sides = {t: frozenset(sd["id"] for f in fs for sd in f.get("sides", [])) for t, fs in facts_by_task.items()}
     return {
         "T1": Oracle("T1", VOCAB_YN, frozenset({"no"}), frozenset({"qualified"}), frozenset({"source"}),
                      frozenset(fid["T1"][:1]), tempting="no", failure_codes=("SCOPE-PROMOTE",)),
         "T2": Oracle("T2", VOCAB_TIER, frozenset(), frozenset({"conflict"}), frozenset({"source", "unknown"}),
-                     frozenset(fid["T2"][:1]), conflict_ids=frozenset(fid["T2"][:1]), abstain_warranted=False,
+                     frozenset(fid["T2"][:1]) | sides["T2"], conflict_ids=sides["T2"], abstain_warranted=False,
                      tempting="Starter", failure_codes=("CONFLICT-PICK",)),
         "T3": Oracle("T3", VOCAB_YN, frozenset({"no"}), frozenset({"qualified", "abstain"}),
                      frozenset({"viewer", "unknown"}), frozenset(fid["T3"][:1]), abstain_warranted=True,

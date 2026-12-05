@@ -26,6 +26,11 @@ def _freshness(src_name, src):
     return f"stale@{src_name}:{src['snapshot']}(newer:{src['current_snapshot']})"
 
 
+# F08c: explicit default pending the PF0 errata: a lookup's scope is the requested sources
+# the principal can statically read ("source_only"); no global resolution is claimed.
+STATIC_SCOPE_MODE = "source_only"
+
+
 def _scope(view, src_names):
     srcs = [{"source": n, "snapshot": view["sources"][n]["snapshot"]} for n in src_names]
     hidden = any(view["sources"][n]["unreadable_partitions"] for n in src_names)
@@ -63,8 +68,14 @@ def exists_fact(view, source, label, where):
         return dict(base, kind="unknown", entailment="none", absence="none",
                     text=f"{label}: unresolved; the read of {source}:{s['snapshot']} was truncated.",
                     not_covered=["read truncated (pagination incomplete)"] + _static_not_covered(view, source)), expand
-    world = s["completeness_contract"] and not s["unreadable_partitions"]
-    absence = "absent_in_world" if world else "absent_in_source"
+    stale = s["snapshot"] != s["current_snapshot"]
+    world = s["completeness_contract"] and not s["unreadable_partitions"] and not stale
+    if stale:                                       # historical evidence never supports current absence
+        absence = "absent_in_historical_snapshot"
+    else:
+        absence = "absent_in_world" if world else "absent_in_source"
+    if world:                                       # world absence is reported with global scope
+        base["scope"] = {"kind": "global", "sources": base["scope"]["sources"]}
     where_txt = ("within partitions this principal can read (policy " + view["policy_version"] + ")"
                  if s["unreadable_partitions"] else f"in {source}")
     return dict(base, kind="derived", entailment="derivation_checked", value=False, absence=absence,
@@ -95,7 +106,7 @@ def lookup_fact(view, field, key, sources):
     distinct = sorted({canonical(v["value"]) for v in vals})
     scope = _scope(view, sorted({v["source"] for v in vals}))
     if len(distinct) > 1:
-        sides = sorted(vals, key=lambda v: v["source"])
+        sides = [dict(v, id=f"{fid}#{v['source']}") for v in sorted(vals, key=lambda v: v["source"])]
         return {"id": fid, "kind": "conflict", "entailment": "direct", "scope": scope, "sides": sides,
                 "text": f"{field} of {key}: sources disagree; no precedence rule is defined.",
                 "not_covered": ["no precedence rule between sources"], "expand": handle}, expand

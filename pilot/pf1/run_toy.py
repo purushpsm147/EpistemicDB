@@ -14,9 +14,11 @@ CASES = [("T1", "open", "p_full", [T.ADMIN_REQ], "Does anyone in dept X have adm
          ("T3", "filtered_a", "p_emp", [T.ADMIN_REQ], "Is anyone in dept X an admin?"),
          ("T4", "conflict", "p_crm", [T.TIER_REQ], "What tier is account A on?"),
          ("T5", "truncated", "p_full", [T.ADMIN_REQ], "Does anyone in dept X have admin rights?"),
-         ("T6", "stale_gen", "p_full", [T.ADMIN_REQ, T.TIER_REQ], "Is dept X free of admins?")]
+         ("T6", "stale_gen", "p_full", [T.ADMIN_REQ, T.TIER_REQ], "Is dept X free of admins?"),
+         ("T7", "contract", "p_full", [T.ADMIN_REQ], "Does anyone in dept X have admin rights?")]
 PAIRS = [("T3", "filtered_a", "filtered_b", "p_emp", [T.ADMIN_REQ]),
-         ("T4", "conflict", "agree", "p_crm", [T.TIER_REQ])]
+         ("T4", "conflict", "agree", "p_crm", [T.TIER_REQ]),
+         ("T3g", "gen_hidden_a", "gen_hidden_b", "p_emp", [T.ADMIN_REQ])]
 
 
 def main(argv):
@@ -27,7 +29,8 @@ def main(argv):
         t, facts, store = T.task(tid, W[w], p, reqs, q)
         env, kept, omitted = RD.render_all(t, facts, store)
         out["tasks"][tid] = {"bytes_v1": {a: bytes_v1(env[a]) for a in "ABC"},
-                             "equivalence_problems": RD.check_equivalence(env, kept, omitted),
+                             "equivalence_problems": RD.check_equivalence(t, env, kept, omitted, store),
+                             "offered_handles": RD.offered_handles(kept),
                              "kinds": [f["kind"] for f in kept], "omitted": omitted,
                              "sha256": {a: sha256(env[a]) for a in "ABC"}}
         examples[tid] = env

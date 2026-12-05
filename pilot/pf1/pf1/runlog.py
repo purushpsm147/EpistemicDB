@@ -68,9 +68,46 @@ def write_record(fh, rec):
     fh.write(json.dumps(rec, sort_keys=True, separators=(",", ":")) + "\n")
 
 
-def evidence_rows(records):
-    """Only records from a real model adapter may enter an evidence summary."""
-    return [r for r in records if r.get("responder") == "model_adapter"]
+REQUIRED_REPORTED = ("model_identity", "input_tokens", "output_tokens", "latency_ms")
+
+
+def evidence_rows(records, frozen_identities):
+    """Records admissible to an evidence summary. Simulated (scripted) records are dropped.
+    Every record claiming a real adapter must be complete and valid, or this raises:
+      * passes validate(); responder == "model_adapter";
+      * (task_id, arm, repeat) is in the frozen identity set, and no identity repeats;
+      * every required model metric has provenance "reported" and a non-null value;
+      * either raw_output is present or failure is recorded; a score is attached.
+    No adapter is invoked anywhere in this package."""
+    frozen = set(frozen_identities)
+    out, seen, errs = [], set(), []
+    for r in records:
+        if r.get("responder") == "scripted":
+            continue
+        ident = (r.get("task_id"), r.get("arm"), r.get("repeat"))
+        e = validate(r)
+        if r.get("responder") != "model_adapter":
+            e.append("responder is not a real model adapter")
+        if ident not in frozen:
+            e.append(f"identity {ident} not in the frozen set")
+        if ident in seen:
+            e.append(f"duplicate identity {ident}")
+        for k in REQUIRED_REPORTED:
+            m = r.get(k) or {}
+            if m.get("provenance") != "reported" or m.get("value") is None:
+                e.append(f"{k} must be reported with a value")
+        if r.get("raw_output") is None and not r.get("failure"):
+            e.append("neither raw_output nor failure recorded")
+        if r.get("score") is None:
+            e.append("no score attached")
+        if e:
+            errs.append(f"{ident}: " + "; ".join(e))
+        else:
+            seen.add(ident)
+            out.append(r)
+    if errs:
+        raise ValueError("inadmissible evidence records: " + " | ".join(errs))
+    return out
 
 
 def now_ms():

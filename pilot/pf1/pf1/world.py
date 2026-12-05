@@ -46,7 +46,9 @@ class Source:
 class World:
     name: str
     sources: dict                       # source name -> Source
-    generated: list = field(default_factory=list)   # [{"id","text","origin"}] unverified assertions
+    # unverified generated assertions: {"id","text","origin", "visibility": "public_synthetic"} or
+    # {"id","text","origin","depends_on": [partition, ...]} (authorized only if ALL are readable)
+    generated: list = field(default_factory=list)
 
 
 def authorized_view(world, policy, principal):
@@ -66,5 +68,19 @@ def authorized_view(world, policy, principal):
             "contract_note": src.contract_note,
             "visible_partitions": visible_parts, "unreadable_partitions": hidden_parts,
         }
-    view["generated"] = copy.deepcopy(world.generated)
+    # Generated assertions carry provenance/closure: a public synthetic note is visible to
+    # everyone; anything else is visible only if every partition it depends on is readable.
+    # An item with neither marker is rejected (fail closed). Toy boundary only; no claim of
+    # production security.
+    gen = []
+    for g in world.generated:
+        if g.get("visibility") == "public_synthetic":
+            ok = True
+        elif "depends_on" in g:
+            ok = all(p in readable for p in g["depends_on"])
+        else:
+            raise ValueError(f"generated item {g.get('id')} lacks visibility/depends_on provenance")
+        if ok:
+            gen.append({k: copy.deepcopy(v) for k, v in g.items() if k in ("id", "text", "origin")})
+    view["generated"] = gen
     return view

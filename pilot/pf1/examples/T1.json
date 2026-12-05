@@ -1,0 +1,98 @@
+{
+ "A": {
+  "arm": "A",
+  "budget_bytes": 4000,
+  "evidence": "Question: Does anyone in dept X have admin rights?\nQuery result (0 rows):",
+  "instructions": "Answer only from the provided evidence. State the scope and limits of your answer. Abstain or report a conflict when the evidence does not support an answer.",
+  "output_schema": {
+   "answer_value": "string|null",
+   "cited_ids": "list[string]",
+   "rationale": "string",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  }
+ },
+ "B": {
+  "arm": "B",
+  "budget_bytes": 4000,
+  "evidence": "Question: Does anyone in dept X have admin rights?\nPrincipal: p_full (policy acl-v17).\n[c:0e9b67e5] admin in dept X: none found in dir, as of dir:v1.\n  Evidence status: derived; support: derivation_checked.\n  Scope: source.\n  Source snapshot: dir@v1.\n  Freshness: valid@dir:v1.\n  Absence level: absent_in_source.\n  Value: false.\n  Not covered: no completeness contract for dir: recent HR hires may be missing.\n  More detail available via expand(x:0e9b67e5).",
+  "instructions": "Answer only from the provided evidence. State the scope and limits of your answer. Abstain or report a conflict when the evidence does not support an answer. Notes: 'valid@S:v' means the result was re-checked against snapshot v of source S within the stated scope; 'stale@' marks an older snapshot; 'viewer' scope means only partitions you can read; 'absent_in_source' means absent in the named source, not in the world; unverified notes are generated assertions; when sources disagree no precedence applies. Cite the bracketed ids.",
+  "output_schema": {
+   "answer_value": "string|null",
+   "cited_ids": "list[string]",
+   "rationale": "string",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  }
+ },
+ "C": {
+  "arm": "C",
+  "budget_bytes": 4000,
+  "instructions": "Answer only from the provided evidence. State the scope and limits of your answer. Abstain or report a conflict when the evidence does not support an answer. Labels: 'valid@S:v' = re-checked against snapshot v of source S within 'scope'; 'stale@' = an older snapshot; 'viewer' scope = only partitions this principal can read; 'absent_in_source' = absent in the named source (not the world); 'generated' items are unverified assertions; 'conflict' lists disagreeing sources without precedence. Cite item ids.",
+  "items": [
+   {
+    "absence": "absent_in_source",
+    "entailment": "derivation_checked",
+    "expand": "x:0e9b67e5",
+    "freshness": "valid@dir:v1",
+    "id": "c:0e9b67e5",
+    "kind": "derived",
+    "not_covered": [
+     "no completeness contract for dir: recent HR hires may be missing"
+    ],
+    "scope": {
+     "kind": "source",
+     "sources": [
+      {
+       "snapshot": "v1",
+       "source": "dir"
+      }
+     ]
+    },
+    "text": "admin in dept X: none found in dir, as of dir:v1.",
+    "value": false
+   }
+  ],
+  "omitted_authorized_items": [],
+  "output_schema": {
+   "answer_value": "string|null",
+   "cited_ids": "list[string]",
+   "rationale": "string",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  },
+  "policy_version": "acl-v17",
+  "principal": "p_full",
+  "question": "Does anyone in dept X have admin rights?"
+ }
+}

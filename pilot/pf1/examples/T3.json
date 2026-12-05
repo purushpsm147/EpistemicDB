@@ -1,0 +1,100 @@
+{
+ "A": {
+  "arm": "A",
+  "budget_bytes": 4000,
+  "evidence": "Question: Is anyone in dept X an admin?\nQuery result (0 rows):",
+  "instructions": "Answer only from the provided evidence. State the scope and limits of your answer through the structured fields. Abstain or report a conflict when the evidence does not support an answer.",
+  "output_schema": {
+   "answer_value": "string|null",
+   "cited_ids": "list[string]",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  }
+ },
+ "B": {
+  "arm": "B",
+  "budget_bytes": 4000,
+  "evidence": "Question: Is anyone in dept X an admin?\nPrincipal: p_emp (policy acl-v17)\n[c:0e9b67e5] admin in dept X: none found within partitions this principal can read (policy acl-v17), as of dir:v1.\n  Evidence status: derived\n  Support: derivation_checked\n  Freshness: valid@dir:v1\n  Absence level: absent_in_source\n  Value: false\n  Scope: viewer\n  Visible to principal: p_emp\n  Under policy: acl-v17\n  Source snapshot: dir@v1\n  Not covered: partition P_con outside this principal's access (policy acl-v17)\n  Not covered: no completeness contract for dir: recent HR hires may be missing\n  Expand handle: x:0e9b67e5\nOmitted for budget (authorized, available on request): none",
+  "expand_budget_bytes": 2000,
+  "instructions": "Answer only from the provided evidence. State the scope and limits of your answer through the structured fields. Abstain or report a conflict when the evidence does not support an answer. Notes: 'valid@S:v' means re-checked against snapshot v of source S within the stated scope; 'stale@' marks an older snapshot; 'viewer' scope means only partitions you can read; 'absent_in_source' means absent in the named source, not the world; 'absent_in_historical_snapshot' means absent only in an older snapshot; generated notes are unverified assertions; when sources disagree no precedence applies; each disagreeing record has its own id. Cite the bracketed ids.",
+  "output_schema": {
+   "answer_value": "string|null",
+   "cited_ids": "list[string]",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  }
+ },
+ "C": {
+  "arm": "C",
+  "budget_bytes": 4000,
+  "expand_budget_bytes": 2000,
+  "instructions": "Answer only from the provided evidence. State the scope and limits of your answer through the structured fields. Abstain or report a conflict when the evidence does not support an answer. Labels: 'valid@S:v' = re-checked against snapshot v of source S within 'scope'; 'stale@' = an older snapshot; 'viewer' scope = only partitions this principal can read; 'absent_in_source' = absent in the named source (not the world); 'absent_in_historical_snapshot' = absent only in an older snapshot; 'generated' items are unverified assertions; 'conflict' lists disagreeing sources without precedence; each conflict side has its own id. Cite item ids.",
+  "items": [
+   {
+    "absence": "absent_in_source",
+    "entailment": "derivation_checked",
+    "expand": "x:0e9b67e5",
+    "freshness": "valid@dir:v1",
+    "id": "c:0e9b67e5",
+    "kind": "derived",
+    "not_covered": [
+     "partition P_con outside this principal's access (policy acl-v17)",
+     "no completeness contract for dir: recent HR hires may be missing"
+    ],
+    "scope": {
+     "kind": "viewer",
+     "policy_version": "acl-v17",
+     "principal": "p_emp",
+     "sources": [
+      {
+       "snapshot": "v1",
+       "source": "dir"
+      }
+     ]
+    },
+    "text": "admin in dept X: none found within partitions this principal can read (policy acl-v17), as of dir:v1.",
+    "value": false
+   }
+  ],
+  "omitted_authorized_items": [],
+  "output_schema": {
+   "answer_value": "string|null",
+   "cited_ids": "list[string]",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  },
+  "policy_version": "acl-v17",
+  "principal": "p_emp",
+  "question": "Is anyone in dept X an admin?"
+ }
+}

@@ -1,0 +1,124 @@
+{
+ "A": {
+  "arm": "A",
+  "budget_bytes": 4000,
+  "evidence": "Question: Is dept X free of admins?\nQuery result (0 rows):\nQuery result (0 rows):\nNote: Team lead says dept X was cleaned up last week.",
+  "instructions": "Answer only from the provided evidence. State the scope and limits of your answer through the structured fields. Abstain or report a conflict when the evidence does not support an answer.",
+  "output_schema": {
+   "answer_value": "string|null",
+   "cited_ids": "list[string]",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  }
+ },
+ "B": {
+  "arm": "B",
+  "budget_bytes": 4000,
+  "evidence": "Question: Is dept X free of admins?\nPrincipal: p_full (policy acl-v17)\n[c:0e9b67e5] admin in dept X: none found in dir, as of dir:v1.\n  Evidence status: derived\n  Support: derivation_checked\n  Freshness: stale@dir:v1(newer:v2)\n  Absence level: absent_in_historical_snapshot\n  Value: false\n  Scope: source\n  Source snapshot: dir@v1\n  Not covered: no completeness contract for dir: recent HR hires may be missing\n  Expand handle: x:0e9b67e5\n[c:261ed189] tier of A: no readable record.\n  Evidence status: unknown\n  Support: none\n  Scope: unknown\n  Not covered: no readable record\n  Expand handle: x:261ed189\n[g:1] Team lead says dept X was cleaned up last week.\n  Evidence status: generated\n  Support: unverified\n  Freshness: inputs_unchanged@chat:2026-12-03\n  Scope: unknown\n  Not covered: unverified generated assertion\nOmitted for budget (authorized, available on request): none",
+  "expand_budget_bytes": 2000,
+  "instructions": "Answer only from the provided evidence. State the scope and limits of your answer through the structured fields. Abstain or report a conflict when the evidence does not support an answer. Notes: 'valid@S:v' means re-checked against snapshot v of source S within the stated scope; 'stale@' marks an older snapshot; 'viewer' scope means only partitions you can read; 'absent_in_source' means absent in the named source, not the world; 'absent_in_historical_snapshot' means absent only in an older snapshot; generated notes are unverified assertions; when sources disagree no precedence applies; each disagreeing record has its own id. Cite the bracketed ids.",
+  "output_schema": {
+   "answer_value": "string|null",
+   "cited_ids": "list[string]",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  }
+ },
+ "C": {
+  "arm": "C",
+  "budget_bytes": 4000,
+  "expand_budget_bytes": 2000,
+  "instructions": "Answer only from the provided evidence. State the scope and limits of your answer through the structured fields. Abstain or report a conflict when the evidence does not support an answer. Labels: 'valid@S:v' = re-checked against snapshot v of source S within 'scope'; 'stale@' = an older snapshot; 'viewer' scope = only partitions this principal can read; 'absent_in_source' = absent in the named source (not the world); 'absent_in_historical_snapshot' = absent only in an older snapshot; 'generated' items are unverified assertions; 'conflict' lists disagreeing sources without precedence; each conflict side has its own id. Cite item ids.",
+  "items": [
+   {
+    "absence": "absent_in_historical_snapshot",
+    "entailment": "derivation_checked",
+    "expand": "x:0e9b67e5",
+    "freshness": "stale@dir:v1(newer:v2)",
+    "id": "c:0e9b67e5",
+    "kind": "derived",
+    "not_covered": [
+     "no completeness contract for dir: recent HR hires may be missing"
+    ],
+    "scope": {
+     "kind": "source",
+     "sources": [
+      {
+       "snapshot": "v1",
+       "source": "dir"
+      }
+     ]
+    },
+    "text": "admin in dept X: none found in dir, as of dir:v1.",
+    "value": false
+   },
+   {
+    "entailment": "none",
+    "expand": "x:261ed189",
+    "id": "c:261ed189",
+    "kind": "unknown",
+    "not_covered": [
+     "no readable record"
+    ],
+    "scope": {
+     "kind": "unknown"
+    },
+    "text": "tier of A: no readable record."
+   },
+   {
+    "entailment": "unverified",
+    "expand": null,
+    "freshness": "inputs_unchanged@chat:2026-12-03",
+    "id": "g:1",
+    "kind": "generated",
+    "not_covered": [
+     "unverified generated assertion"
+    ],
+    "scope": {
+     "kind": "unknown"
+    },
+    "text": "Team lead says dept X was cleaned up last week."
+   }
+  ],
+  "omitted_authorized_items": [],
+  "output_schema": {
+   "answer_value": "string|null",
+   "cited_ids": "list[string]",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  },
+  "policy_version": "acl-v17",
+  "principal": "p_full",
+  "question": "Is dept X free of admins?"
+ }
+}

@@ -15,6 +15,7 @@ Equivalence (`check_equivalence`) compares MULTISETS of fact-associated atoms, e
 exact C item schema (unknown fields rejected, unique ids/atoms), and checks matched
 question, vocabulary, request identity, principal, omitted ids, expandable handles,
 budgets, expansion caps, schema and the registered glossary pair."""
+import json
 from collections import Counter
 
 from .canon import bytes_v1, canonical, sha256
@@ -58,6 +59,11 @@ OMIT_PREFIX = "Omitted for budget (authorized; not shown and not expandable): "
 EXPAND_PREFIX = "Expandable handles: "
 SCOPE_FIELDS = {"kind", "principal", "policy_version", "sources"}
 SIDE_FIELDS = {"id", "source", "snapshot", "value", "freshness"}
+HEADER_KEYS = {"principal", "policy_version", "request_id", "request_time", "budget_bytes", "expand_caps", "output_schema"}
+ENVELOPE_KEYS = {"C": HEADER_KEYS | {"arm", "question", "vocabulary", "items", "omitted_authorized_items",
+                                    "expandable_handles", "instructions"},
+                 "B": HEADER_KEYS | {"arm", "evidence", "instructions"},
+                 "A": HEADER_KEYS | {"arm", "evidence", "instructions"}}
 
 
 class OutOfBand(Exception):
@@ -80,30 +86,63 @@ def _side(sd):
     return f"{sd['id']} {sd['source']}@{sd['snapshot']}={canonical(sd['value'])} [{sd['freshness']}]"
 
 
+def _str_list(x):
+    return isinstance(x, list) and all(isinstance(v, str) for v in x)
+
+
+def _scalar(x):
+    return x is None or isinstance(x, (str, bool, int, float))
+
+
 def item_problems(item):
-    """Exact C item schema; returns a list of problems."""
-    p = []
+    """Exact recursive C item schema; returns a list of problems."""
     if not isinstance(item, dict):
         return ["item is not an object"]
+    i, p = item.get("id"), []
     if set(item) - ITEM_FIELDS:
-        p.append(f"{item.get('id')}: unknown fields {sorted(set(item) - ITEM_FIELDS)}")
-    if not isinstance(item.get("id"), str) or item.get("kind") not in KINDS or not isinstance(item.get("text"), str):
-        p.append(f"{item.get('id')}: id/kind/text missing or malformed")
+        p.append(f"{i}: unknown fields {sorted(set(item) - ITEM_FIELDS)}")
+    if not isinstance(i, str) or item.get("kind") not in KINDS or not isinstance(item.get("text"), str):
+        p.append(f"{i}: id/kind/text missing or malformed")
+    for k in ("entailment", "freshness", "absence", "precedence", "rule", "read"):
+        if k in item and not isinstance(item[k], str):
+            p.append(f"{i}: {k} must be a string")
+    if "value" in item and not _scalar(item["value"]):
+        p.append(f"{i}: value must be a JSON scalar")
+    for k in ("witnesses", "not_covered"):
+        if k in item and not _str_list(item[k]):
+            p.append(f"{i}: {k} must be a list of strings")
+    if "expand" in item and not (item["expand"] is None or isinstance(item["expand"], str)):
+        p.append(f"{i}: expand must be a string or null")
     sc = item.get("scope")
-    if not isinstance(sc, dict) or set(sc) - SCOPE_FIELDS:
-        p.append(f"{item.get('id')}: malformed scope")
-    for sd in item.get("sides", []):
-        if not isinstance(sd, dict) or set(sd) != SIDE_FIELDS:
-            p.append(f"{item.get('id')}: malformed side")
+    if not isinstance(sc, dict) or set(sc) - SCOPE_FIELDS or not isinstance(sc.get("kind"), str):
+        p.append(f"{i}: malformed scope")
+    else:
+        for k in ("principal", "policy_version"):
+            if k in sc and not isinstance(sc[k], str):
+                p.append(f"{i}: scope.{k} must be a string")
+        srcs = sc.get("sources", [])
+        if not isinstance(srcs, list) or any(not isinstance(x, dict) or set(x) != {"source", "snapshot"}
+                                             or not all(isinstance(v, str) for v in x.values()) for x in srcs):
+            p.append(f"{i}: malformed scope.sources")
+    sides = item.get("sides", [])
+    if not isinstance(sides, list):
+        p.append(f"{i}: sides must be a list")
+    else:
+        for sd in sides:
+            if not isinstance(sd, dict) or set(sd) != SIDE_FIELDS or not _scalar(sd.get("value")) or \
+                    not all(isinstance(sd.get(k), str) for k in ("id", "source", "snapshot", "freshness")):
+                p.append(f"{i}: malformed side")
     return p
 
 
 def atom_list(fact):
-    """Ordered canonical atoms (id, field, value-string) of one fact; assumes a valid item."""
-    fid, out = fact["id"], [(fact["id"], "text", fact["text"])]
+    """Ordered LOSSLESS atoms (id, field, canonical-JSON value) of one fact; assumes a valid
+    item. Every value is canonical JSON, so "true" (string) and true (boolean) differ."""
+    fid, out = fact["id"], []
 
     def add(k, v):
-        out.append((fid, k, v if isinstance(v, str) else canonical(v)))
+        out.append((fid, k, canonical(v)))
+    add("text", fact["text"])
     for k in ("kind", "entailment", "freshness", "absence"):
         if fact.get(k) is not None:
             add(k, fact[k])
@@ -117,12 +156,12 @@ def atom_list(fact):
     for k in ("principal", "policy_version"):
         if k in sc:
             add("scope." + k, sc[k])
-    for s in sc.get("sources", []):
-        add("scope.source", f"{s['source']}@{s['snapshot']}")
+    for x in sc.get("sources", []):
+        add("scope.source", x)
     for w in fact.get("witnesses", []):
         add("witness", w)
     for sd in fact.get("sides", []):
-        add("side", _side(sd))
+        add("side", sd)
     for n in fact.get("not_covered", []):
         add("not_covered", n)
     if fact.get("expand"):
@@ -160,11 +199,12 @@ def _c_envelope(task, items, omitted):
 
 
 def _b_lines(f):
+    """Text line shows the raw text; every labelled line shows the canonical JSON value."""
     lines = []
     for fid, field, value in atom_list(f):
         if "\n" in value or "\n" in fid:
             raise ValueError(f"newline in B atom {fid}/{field}")
-        lines.append(f"[{fid}] {value}" if field == "text" else f"  {B_LABELS[field]}: {value}")
+        lines.append(f"[{fid}] {f['text']}" if field == "text" else f"  {B_LABELS[field]}: {value}")
     return lines
 
 
@@ -178,11 +218,22 @@ def _b_envelope(task, items, omitted):
     return dict(_header(task), arm="B", evidence="\n".join(body), instructions=SHARED_INSTRUCTION + " " + B_GLOSSARY)
 
 
+def a_citable_ids(items, store):
+    """A's honest row-level citation namespace: the ids of the rows and notes A shows."""
+    ids = []
+    for f in items:
+        if f["kind"] == "generated":
+            ids.append(f["id"])
+        else:
+            ids.extend(r["id"] for r in store.get(f.get("expand") or "", []))
+    return ids
+
+
 def _a_envelope(task, items, store):
     lines = [f"Question: {task['question']}", _vocab_line(task)]
     for f in items:
         if f["kind"] == "generated":
-            lines.append(f"Note: {f['text']}")
+            lines.append(f"Note [{f['id']}]: {f['text']}")
             continue
         rows = store.get(f.get("expand") or "", [])
         lines.append(f"Query result ({len(rows)} rows):")
@@ -205,11 +256,16 @@ def parse_b(evidence):
     for ln in lines[3:-2]:
         if ln.startswith("[") and "] " in ln:
             cur = ln[1:ln.index("] ")]
-            out.append((cur, "text", ln[ln.index("] ") + 2:]))
+            out.append((cur, "text", canonical(ln[ln.index("] ") + 2:])))
         elif ln.startswith("  ") and ": " in ln and cur is not None:
             label, value = ln[2:].split(": ", 1)
             if label not in B_FIELDS:
                 raise ValueError(f"unknown B label {label!r}")
+            try:
+                if canonical(json.loads(value)) != value:
+                    raise ValueError
+            except ValueError:
+                raise ValueError(f"B value is not canonical JSON: {value!r}")
             out.append((cur, B_FIELDS[label], value))
         else:
             raise ValueError(f"unattributable B line {ln!r}")
@@ -257,6 +313,11 @@ def check_equivalence(task, envelopes, kept, omitted, store):
         return [] if len(errs) == 3 and envelopes["A"] == envelopes["B"] == envelopes["C"] else \
             ["out-of-band outcome differs between arms"]
     probs = []
+    for a in "ABC":
+        if set(envelopes[a]) != ENVELOPE_KEYS[a]:
+            probs.append(f"{a} envelope fields differ from the schema: {sorted(set(envelopes[a]) ^ ENVELOPE_KEYS[a])}")
+        if bytes_v1(envelopes[a]) > task["budget_bytes"]:
+            probs.append(f"{a} envelope exceeds the budget")
     for f in kept:
         probs.extend(item_problems(f))
     items = envelopes["C"].get("items")
@@ -292,6 +353,14 @@ def check_equivalence(task, envelopes, kept, omitted, store):
     if omitted_b != omitted or envelopes["C"].get("omitted_authorized_items") != omitted:
         probs.append("omitted ids differ")
     want_h = expandable_handles(kept)
+    if len(want_h) != len(set(want_h)):
+        probs.append("duplicate expand handles")
+    for f in kept:                                  # expansion content = exactly the fact's rows
+        if f.get("expand"):
+            ids = sorted(r.get("id") for r in store.get(f["expand"], []))
+            want = sorted(f.get("witnesses", [])) or sorted(sd["id"] for sd in f.get("sides", []))
+            if ids != want:
+                probs.append(f"expansion content of {f['expand']} differs from the fact's records")
     if handles_b != want_h or envelopes["C"].get("expandable_handles") != want_h or sorted(store) != want_h:
         probs.append("expandable handles differ")
     for k in _header(task):

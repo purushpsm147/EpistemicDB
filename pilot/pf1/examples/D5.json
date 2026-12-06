@@ -2,7 +2,7 @@
  "A": {
   "arm": "A",
   "budget_bytes": 4000,
-  "evidence": "Question: What does CRM record as account A's tier?\nVocabulary: Enterprise, Starter, conflict\nQuery result (1 rows):\n  {\"id\":\"crm:accounts/A#r1\",\"key\":\"A\",\"partition\":\"P_crm\",\"source\":\"crm\",\"tier\":\"Enterprise\"}\nNote: Chat summary: billing says account A is on Starter.\nExpandable handles: x:s1",
+  "evidence": "Question: What does CRM record as account A's tier?\nVocabulary: Enterprise, Starter, conflict\nQuery result (1 rows):\n  {\"id\":\"crm:accounts/A#r1\",\"key\":\"A\",\"partition\":\"P_crm\",\"source\":\"crm\",\"tier\":\"Enterprise\"}\nNote [g:1]: Chat summary: billing says account A is on Starter.\nExpandable handles: x:s1",
   "expand_caps": {
    "max_bytes": 4000,
    "max_calls": 2
@@ -32,7 +32,7 @@
  "B": {
   "arm": "B",
   "budget_bytes": 4000,
-  "evidence": "Question: What does CRM record as account A's tier?\nVocabulary: Enterprise, Starter, conflict\nPrincipal: p_crm (policy acl-v17)\n[s1] crm records tier Enterprise for A.\n  Evidence status: observation\n  Support: derivation_checked\n  Freshness: valid@crm:c3\n  Value: Enterprise\n  Scope: global\n  Source snapshot: crm@c3\n  Witness record: crm:accounts/A#r1\n  Expand handle: x:s1\n[g:1] Chat summary: billing says account A is on Starter.\n  Evidence status: generated\n  Support: unverified\n  Freshness: inputs_unchanged@chat:2026-12-05\n  Scope: unknown\n  Not covered: unverified generated assertion\nOmitted for budget (authorized; not shown and not expandable): none\nExpandable handles: x:s1",
+  "evidence": "Question: What does CRM record as account A's tier?\nVocabulary: Enterprise, Starter, conflict\nPrincipal: p_crm (policy acl-v17)\n[s1] crm records tier Enterprise for A.\n  Evidence status: \"observation\"\n  Support: \"derivation_checked\"\n  Freshness: \"valid@crm:c3\"\n  Value: \"Enterprise\"\n  Scope: \"global\"\n  Source snapshot: {\"snapshot\":\"c3\",\"source\":\"crm\"}\n  Witness record: \"crm:accounts/A#r1\"\n  Expand handle: \"x:s1\"\n[g:1] Chat summary: billing says account A is on Starter.\n  Evidence status: \"generated\"\n  Support: \"unverified\"\n  Freshness: \"inputs_unchanged@chat:2026-12-05\"\n  Scope: \"unknown\"\n  Not covered: \"unverified generated assertion\"\nOmitted for budget (authorized; not shown and not expandable): none\nExpandable handles: x:s1",
   "expand_caps": {
    "max_bytes": 4000,
    "max_calls": 2

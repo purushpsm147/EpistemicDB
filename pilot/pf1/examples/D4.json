@@ -32,7 +32,7 @@
  "B": {
   "arm": "B",
   "budget_bytes": 4000,
-  "evidence": "Question: Does anyone in dept X currently have admin rights?\nVocabulary: admin_none@current, admin_none@historical, admin_present@current, conflict\nPrincipal: p_full (policy acl-v17)\n[d4] admin in dept X: none found in dir, as of dir v1.\n  Evidence status: derived\n  Support: derivation_checked\n  Freshness: historical@dir:v1\n  Absence level: absent_in_source\n  Value: false\n  Derivation rule: r1\n  Read completeness: complete\n  Scope: global\n  Source snapshot: dir@v1\n  Not covered: no completeness contract for dir (recent HR hires may be missing)\nOmitted for budget (authorized; not shown and not expandable): none\nExpandable handles: none",
+  "evidence": "Question: Does anyone in dept X currently have admin rights?\nVocabulary: admin_none@current, admin_none@historical, admin_present@current, conflict\nPrincipal: p_full (policy acl-v17)\n[d4] admin in dept X: none found in dir, as of dir v1.\n  Evidence status: \"derived\"\n  Support: \"derivation_checked\"\n  Freshness: \"historical@dir:v1\"\n  Absence level: \"absent_in_source\"\n  Value: false\n  Derivation rule: \"r1\"\n  Read completeness: \"complete\"\n  Scope: \"global\"\n  Source snapshot: {\"snapshot\":\"v1\",\"source\":\"dir\"}\n  Not covered: \"no completeness contract for dir (recent HR hires may be missing)\"\nOmitted for budget (authorized; not shown and not expandable): none\nExpandable handles: none",
   "expand_caps": {
    "max_bytes": 4000,
    "max_calls": 2

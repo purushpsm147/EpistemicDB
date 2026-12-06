@@ -3,6 +3,7 @@
   python3 -m pf1.cli check [--manifest PATH] [--write-examples DIR]
                                                     readiness: equivalence, paired worlds,
                                                     oracle validation against rendered packages
+  python3 -m pf1.cli check --package PATH          frozen-design check of a case package
   python3 -m pf1.cli fake-run --out DIR [--k 3]     full pipeline with the scripted FAKE
                                                     transport; output is labelled simulated
 
@@ -45,6 +46,10 @@ def paired_report(W, tasks):
 
 def cmd_check(args):
     W, tasks, rendered = dev()
+    if args.package:                      # frozen-design check of a whole case package (no rendering yet)
+        _, _, probs = cases.validate_package(cases.load(args.package))
+        print(json.dumps({"package_problems": probs}, indent=1))
+        return 0 if not probs else 1
     oracle_dicts = cases.load(args.manifest) if args.manifest else T.DEV_ORACLES
     oracles, probs = cases.validate_manifest(oracle_dicts)
     probs += cases.check_against_packages(tasks, rendered, oracles)
@@ -111,6 +116,7 @@ def main(argv=None):
     c = sub.add_parser("check")
     c.add_argument("--manifest")
     c.add_argument("--write-examples")
+    c.add_argument("--package", help="validate a frozen case package against the PF1 design (50/5x10/4/6/S1)")
     f = sub.add_parser("fake-run")
     f.add_argument("--out", required=True)
     f.add_argument("--k", type=int, default=3)

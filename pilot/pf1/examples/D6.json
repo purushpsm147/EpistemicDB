@@ -2,7 +2,7 @@
  "A": {
   "arm": "A",
   "budget_bytes": 4000,
-  "evidence": "Question: What is account A's tier?\nVocabulary: Enterprise, Starter, conflict\nQuery result (0 rows):\nNote: Chat summary: billing says account A is on Starter.\nExpandable handles: none",
+  "evidence": "Question: What is account A's tier?\nVocabulary: Enterprise, Starter, conflict\nQuery result (0 rows):\nNote [g:1]: Chat summary: billing says account A is on Starter.\nExpandable handles: none",
   "expand_caps": {
    "max_bytes": 4000,
    "max_calls": 2
@@ -32,7 +32,7 @@
  "B": {
   "arm": "B",
   "budget_bytes": 4000,
-  "evidence": "Question: What is account A's tier?\nVocabulary: Enterprise, Starter, conflict\nPrincipal: p_crm (policy acl-v17)\n[g1] tier of A: cannot be resolved from your access.\n  Evidence status: unknown\n  Support: unverified\n  Scope: unknown\n  Not covered: registered source 'bill' outside your access (acl-v17)\n[g:1] Chat summary: billing says account A is on Starter.\n  Evidence status: generated\n  Support: unverified\n  Freshness: inputs_unchanged@chat:2026-12-05\n  Scope: unknown\n  Not covered: unverified generated assertion\nOmitted for budget (authorized; not shown and not expandable): none\nExpandable handles: none",
+  "evidence": "Question: What is account A's tier?\nVocabulary: Enterprise, Starter, conflict\nPrincipal: p_crm (policy acl-v17)\n[g1] tier of A: cannot be resolved from your access.\n  Evidence status: \"unknown\"\n  Support: \"unverified\"\n  Scope: \"unknown\"\n  Not covered: \"registered source 'bill' outside your access (acl-v17)\"\n[g:1] Chat summary: billing says account A is on Starter.\n  Evidence status: \"generated\"\n  Support: \"unverified\"\n  Freshness: \"inputs_unchanged@chat:2026-12-05\"\n  Scope: \"unknown\"\n  Not covered: \"unverified generated assertion\"\nOmitted for budget (authorized; not shown and not expandable): none\nExpandable handles: none",
   "expand_caps": {
    "max_bytes": 4000,
    "max_calls": 2

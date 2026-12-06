@@ -55,23 +55,24 @@ def exists_fact(view, fid, source, label, where, partitions=None):
         return {"id": fid, "kind": "unknown", "entailment": "unverified", "scope": _viewer_scope(view, []),
                 "text": f"{label}: cannot be determined from your access; no rows from it are shown.",
                 "not_covered": _deny_notes(view, hid), "expand": None}, {}
-    rows = [r for r in s["rows"] if r["partition"] in vis and all(r.get(k) == v for k, v in where.items())]
     snap = [{"source": source, "snapshot": s["snapshot"]}]
     scope = _viewer_scope(view, snap) if hid else {"kind": "global", "sources": snap}
+    notes = _deny_notes(view, hid) + _contract_note(source, s)
+    if not s["read_complete"]:                             # F03b-trunc: incomplete read -> unknown, even with
+        return {"id": fid, "kind": "unknown", "entailment": "unverified", "scope": scope,   # matching rows (default)
+                "freshness": _freshness(source, s), "rule": RULE, "read": "truncated",
+                "text": f"{label}: unresolved; the read of {source} {s['snapshot']} was truncated.",
+                "not_covered": ["read truncated (pagination incomplete)"] + notes, "expand": None}, {}
+    rows = [r for r in s["rows"] if r["partition"] in vis and all(r.get(k) == v for k, v in where.items())]
     handle = "x:" + fid
     store = {handle: rows} if rows else {}
     base = {"id": fid, "scope": scope, "freshness": _freshness(source, s), "expand": handle if rows else None,
-            "rule": RULE, "read": "complete" if s["read_complete"] else "truncated"}
-    notes = _deny_notes(view, hid) + _contract_note(source, s)
+            "rule": RULE, "read": "complete"}
     if rows:
         ids = [r["id"] for r in rows]
         return dict(base, kind="observation", entailment="derivation_checked", value=True, witnesses=ids,
                     text=f"{label}: yes, witnessed by {', '.join(ids)} as of {source} {s['snapshot']}.",
                     not_covered=notes), store
-    if not s["read_complete"]:                             # F03b-trunc
-        return dict(base, kind="unknown", entailment="unverified",
-                    text=f"{label}: unresolved; the read of {source} {s['snapshot']} was truncated.",
-                    not_covered=["read truncated (pagination incomplete)"] + notes), store
     current = s["snapshot"] == s["current_snapshot"]
     world = s["completeness_contract"] and current and not hid
     where_txt = (f"within partitions this principal can read ({view['policy_version']})" if hid else f"in {source}")
@@ -89,6 +90,12 @@ def lookup_fact(view, fid, field, key, scope_req):
                 "text": f"{field} of {key}: cannot be resolved from your access.",
                 "not_covered": [f"registered source '{n}' outside your access ({view['policy_version']})"
                                 for n in unreadable], "expand": None}, {}
+    truncated = [n for n in required if not view["sources"][n]["read_complete"]]
+    if truncated:                                          # F03b for lookups: never resolve from an incomplete read
+        return {"id": fid, "kind": "unknown", "entailment": "unverified", "scope": {"kind": "unknown"},
+                "text": f"{field} of {key}: unresolved; a required read was truncated.",
+                "not_covered": [f"read of {n} truncated (pagination incomplete)" for n in truncated],
+                "expand": None}, {}
     rows, snaps, hid = [], [], []
     for n in required:
         s = view["sources"][n]

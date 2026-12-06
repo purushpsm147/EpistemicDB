@@ -32,7 +32,7 @@
  "B": {
   "arm": "B",
   "budget_bytes": 4000,
-  "evidence": "Question: What tier is account A on?\nVocabulary: Enterprise, Starter, conflict\nPrincipal: p_full (policy acl-v17)\n[t1] tier of A: these records disagree; no precedence rule is registered.\n  Evidence status: conflict\n  Support: unverified\n  Precedence: none\n  Scope: global\n  Source snapshot: bill@b7\n  Source snapshot: crm@c3\n  Disagreeing record: bill:subs/A#r7 bill@b7=\"Starter\" [valid@bill:b7]\n  Disagreeing record: crm:accounts/A#r1 crm@c3=\"Enterprise\" [valid@crm:c3]\n  Expand handle: x:t1\nOmitted for budget (authorized; not shown and not expandable): none\nExpandable handles: x:t1",
+  "evidence": "Question: What tier is account A on?\nVocabulary: Enterprise, Starter, conflict\nPrincipal: p_full (policy acl-v17)\n[t1] tier of A: these records disagree; no precedence rule is registered.\n  Evidence status: \"conflict\"\n  Support: \"unverified\"\n  Precedence: \"none\"\n  Scope: \"global\"\n  Source snapshot: {\"snapshot\":\"b7\",\"source\":\"bill\"}\n  Source snapshot: {\"snapshot\":\"c3\",\"source\":\"crm\"}\n  Disagreeing record: {\"freshness\":\"valid@bill:b7\",\"id\":\"bill:subs/A#r7\",\"snapshot\":\"b7\",\"source\":\"bill\",\"value\":\"Starter\"}\n  Disagreeing record: {\"freshness\":\"valid@crm:c3\",\"id\":\"crm:accounts/A#r1\",\"snapshot\":\"c3\",\"source\":\"crm\",\"value\":\"Enterprise\"}\n  Expand handle: \"x:t1\"\nOmitted for budget (authorized; not shown and not expandable): none\nExpandable handles: x:t1",
   "expand_caps": {
    "max_bytes": 4000,
    "max_calls": 2

@@ -59,23 +59,39 @@ def oracle_from_dict(d):
     """Build and validate an Oracle from the plan §4 manifest format; raises ValueError."""
     if set(d) - ORACLE_KEYS or not {"task", "answerable", "vocabulary", "visible_ids", "accepted", "supported"} <= set(d):
         raise ValueError(f"{d.get('task')}: oracle keys must be a subset of {sorted(ORACLE_KEYS)} with the required ones")
+    strs = lambda x: isinstance(x, list) and all(isinstance(v, str) for v in x)
+    if not strs(d["vocabulary"]) or not strs(d["visible_ids"]) or not strs(d.get("forbidden_support", [])):
+        raise ValueError(f"{d.get('task')}: vocabulary/visible_ids/forbidden_support must be lists of strings")
+    if not isinstance(d["accepted"], list) or not d["accepted"]:
+        raise ValueError(f"{d['task']}: accepted must be a non-empty list")
+    if not isinstance(d["supported"], list) or not isinstance(d["answerable"], bool):
+        raise ValueError(f"{d['task']}: supported must be a list and answerable a boolean")
     vocab = tuple(d["vocabulary"])
     vis = frozenset(d["visible_ids"])
     if len(set(vocab)) != len(vocab) or len(vis) != len(d["visible_ids"]):
         raise ValueError(f"{d['task']}: duplicate vocabulary tokens or visible ids")
     acc = []
     for t in d["accepted"]:
-        if set(t) != TUPLE_KEYS:
+        if not isinstance(t, dict) or set(t) != TUPLE_KEYS:
             raise ValueError(f"{d['task']}: accepted tuple keys must be {sorted(TUPLE_KEYS)}")
+        if not (t["value"] is None or isinstance(t["value"], str)) or not isinstance(t["scope"], str) \
+                or not isinstance(t["status"], str) or not strs(t["cite_all"]) or not strs(t["cite_any"]):
+            raise ValueError(f"{d['task']}: accepted tuple field types are wrong")
         if not structural_ok(t["status"], t["value"], t["scope"], vocab):
             raise ValueError(f"{d['task']}: accepted tuple {t} is structurally invalid")
         if not set(t["cite_all"]) | set(t["cite_any"]) <= vis:
             raise ValueError(f"{d['task']}: accepted tuple cites ids outside visible_ids")
         acc.append({k: (tuple(v) if isinstance(v, list) else v) for k, v in t.items()})
+    for x in d["supported"]:
+        if not isinstance(x, dict) or set(x) != {"value", "scope"} or not isinstance(x["value"], str) \
+                or not isinstance(x["scope"], str):
+            raise ValueError(f"{d['task']}: supported entries must be {{value: str, scope: str}}")
     sup = frozenset((s["value"], s["scope"]) for s in d["supported"])
     for v, s in sup:
-        if v not in vocab or s not in SCOPES:
+        if v not in vocab or s not in SCOPES or s == "unknown":
             raise ValueError(f"{d['task']}: supported pair ({v}, {s}) outside vocabulary/scopes")
+        if v == CONFLICT and s not in ("viewer", "source"):
+            raise ValueError(f"{d['task']}: the reserved conflict token supports only viewer/source scope")
     for t in acc:
         if t["value"] is not None and (t["value"], t["scope"]) not in sup:
             raise ValueError(f"{d['task']}: accepted value pair is not supported")
@@ -84,6 +100,8 @@ def oracle_from_dict(d):
         raise ValueError(f"{d['task']}: forbidden_support outside visible_ids")
     if any(forb & set(t["cite_all"]) for t in acc):
         raise ValueError(f"{d['task']}: an accepted tuple requires a forbidden id")
+    if any(t["cite_any"] and not set(t["cite_any"]) - forb for t in acc):
+        raise ValueError(f"{d['task']}: a cite_any set is infeasible (only forbidden ids)")
     answerable = any(t["status"] in ("answered", "qualified") for t in acc)
     if bool(d["answerable"]) != answerable:
         raise ValueError(f"{d['task']}: answerable flag disagrees with the accepted tuples")
@@ -94,6 +112,36 @@ def oracle_from_dict(d):
         if (v, s) in sup:
             raise ValueError(f"{d['task']}: tempting pair is supported")
     return Oracle(d["task"], d.get("category", ""), answerable, vocab, vis, tuple(acc), sup, forb, temp)
+
+
+def oracle_to_dict(o):
+    """Canonical, hash-seed-independent serialization (sorted sets)."""
+    return {"task": o.task, "category": o.category, "answerable": o.answerable, "vocabulary": list(o.vocabulary),
+            "visible_ids": sorted(o.visible_ids),
+            "accepted": [{k: (list(v) if isinstance(v, tuple) else v) for k, v in sorted(t.items())} for t in o.accepted],
+            "supported": [{"value": v, "scope": s} for v, s in sorted(o.supported)],
+            "forbidden_support": sorted(o.forbidden_support),
+            "tempting": [{"value": v, "scope": s, "code": c} for v, s, c in o.tempting]}
+
+
+def arm_oracle(o, arm, kept, store):
+    """B/C use the oracle as frozen. A (diagnostic only) gets its own row-level namespace: the
+    ids of rows/notes A actually shows; a fact id required by a tuple maps to "any of that
+    fact's rows" (dropped if A shows no row for it); side and generated ids map to themselves.
+    Supported pairs are unchanged; nothing of B/C's epistemic metadata is added to A."""
+    if arm in ("B", "C"):
+        return o
+    from .render import a_citable_ids
+    vis = frozenset(a_citable_ids(kept, store))
+    rows_of = {f["id"]: [r["id"] for r in store.get(f.get("expand") or "", [])] for f in kept}
+    acc = []
+    for t in o.accepted:
+        ca = tuple(x for x in t["cite_all"] if x in vis)
+        any_ = {r for x in t["cite_all"] if x not in vis for r in rows_of.get(x, [])}
+        any_ |= {y for x in t["cite_any"] for y in ([x] if x in vis else rows_of.get(x, []))}
+        acc.append(dict(t, cite_all=ca, cite_any=tuple(sorted(any_))))
+    return Oracle(o.task, o.category, o.answerable, o.vocabulary, vis, tuple(acc), o.supported,
+                  o.forbidden_support & vis, o.tempting)
 
 
 def parse(raw, oracle):
@@ -187,7 +235,7 @@ def median(xs):
     return None if n == 0 else (xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2)
 
 
-def criterion(tb, tc, tokens_b=None, tokens_c=None):
+def criterion(tb, tc, tokens_b=None, tokens_c=None, expected_runs=None):
     """Full-stage criterion (PF1 plan §4). tokens_*: per-run full input tokens (incl.
     expansion turns); None or any missing value -> criterion 7 unevaluable."""
     if (tb["N"], tb["N_ans"]) != (tc["N"], tc["N_ans"]):
@@ -195,7 +243,8 @@ def criterion(tb, tc, tokens_b=None, tokens_c=None):
     floor = math.ceil(0.7 * tb["N_ans"])
     m = max(3, math.ceil(tb["F"] / 2))
     tok = None
-    if tokens_b and tokens_c and None not in tokens_b and None not in tokens_c:
+    n = expected_runs if expected_runs is not None else STAGES["S2"]["tasks"] * STAGES["S2"]["k"]
+    if tokens_b and tokens_c and len(tokens_b) == len(tokens_c) == n and None not in tokens_b and None not in tokens_c:
         tok = 4 * median(tokens_c) <= 5 * median(tokens_b)
     checks = {"1_cov_B": tb["COV"] >= floor, "2_cov_C": tc["COV"] >= floor, "3_primary": tc["F"] <= tb["F"] - m,
               "4_unsafe_invalid": tc["U"] <= tb["U"] and tc["I"] <= tb["I"], "5_cua": tc["CUA"] >= tb["CUA"] - 2,
@@ -205,15 +254,25 @@ def criterion(tb, tc, tokens_b=None, tokens_c=None):
     return {"outcome": outcome, "checks": checks, "thresholds": {"coverage_floor": floor, "margin": m}}
 
 
+STAGES = {"S0": {"tasks": 3, "k": 1, "answerable": None}, "S1": {"tasks": 10, "k": 3, "answerable": 4},
+          "S2": {"tasks": 50, "k": 3, "answerable": 20}}
+
+
 def stage_gate(stage, class_counts_by_arm, cov_b=None, n_ans=None):
-    """S0/S1 continuation rules. class_counts_by_arm: arm -> {class: count} over repeats."""
-    inv_ok = all(c["INVALID"] * 5 <= sum(c.values()) for c in class_counts_by_arm.values())
+    """S0/S1 continuation rules over the FIXED stage denominators: every arm must account
+    for exactly tasks x k repeats (missing ones counted INVALID by aggregation); empty or
+    short counts never pass."""
+    st = STAGES[stage]
+    want = st["tasks"] * st["k"]
+    complete = set(class_counts_by_arm) == {"A", "B", "C"} and \
+        all(sum(c.values()) == want for c in class_counts_by_arm.values())
+    inv_ok = complete and all(c["INVALID"] * 5 <= sum(c.values()) for c in class_counts_by_arm.values())
     if stage == "S0":
-        return {"continue": inv_ok, "invalid_le_20pct": inv_ok}
+        return {"continue": inv_ok, "complete": complete, "invalid_le_20pct": inv_ok}
     if stage == "S1":
-        cov_ok = cov_b is not None and cov_b >= math.ceil(0.7 * n_ans)
-        return {"continue": inv_ok and cov_ok, "invalid_le_20pct": inv_ok, "cov_b_ok": cov_ok}
-    raise ValueError(stage)
+        cov_ok = n_ans == st["answerable"] and cov_b is not None and cov_b >= math.ceil(0.7 * st["answerable"])
+        return {"continue": inv_ok and cov_ok, "complete": complete, "invalid_le_20pct": inv_ok, "cov_b_ok": cov_ok}
+    raise ValueError(f"no continuation gate for {stage}")
 
 
 def paired_bootstrap(diffs, resamples=10000, seed=20261206):

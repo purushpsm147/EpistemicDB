@@ -10,8 +10,9 @@ It is **not an evaluation**:
 Commands, run from `pilot/pf1`:
 
 ```
-python3 -m unittest discover -s tests -v                # 42 tests
+python3 -m unittest discover -s tests -v                # 51 tests
 python3 -m pf1.cli check [--manifest PATH]              # readiness checks; exit 0 only if all pass
+python3 -m pf1.cli check --package PATH                 # frozen-design check of a whole case package
 python3 -m pf1.cli fake-run --out DIR [--k 3]           # full pipeline with the FAKE transport; labelled simulated
 ```
 
@@ -72,6 +73,30 @@ python3 -m pf1.cli fake-run --out DIR [--k 3]           # full pipeline with the
   - `admit_evidence` raises on simulated, duplicate, unplanned or incomplete records, and **returns the missing identities**.
   - The fake transport only ever produces `simulated` metrics. Tokens are summed over all turns of a run, expansion turns included.
   - Fixture schema is validated. Paired hidden-world error paths are tested: deny, revoke and below-minimum.
+
+## Correction pass (decision 7454910486)
+1. **Token reservation before every send.**
+   - The transport must give a conservative input-token upper bound; if the bound is unknown, the call is refused. The reservation is the bound plus `max_output_tokens`, checked against the stage cap.
+   - Usage must be reported as non-negative integers. Missing or invalid usage, input above the bound, or output above `max_output_tokens` stops the stage. When usage is missing, the full reservation is charged.
+   - Attempted calls are counted even when the transport raises.
+   - On a stop, the partial run and its transcript are kept as a record. Unrun identities are listed as missing.
+2. **Canonical freeze and binding.**
+   - Oracles are serialized canonically, so the hash does not depend on Python's hash seed; a cross-process `PYTHONHASHSEED` test covers this.
+   - The freeze also hashes every expansion store, the tasks, the exact plan, the seed, k and the full settings.
+   - `run` recomputes the freeze from its actual inputs and refuses to send anything on a mismatch (tamper tests).
+   - Each record carries its full request/response transcript and hash. The attempted-call count must equal the transcript length.
+3. **A citations, oracles and stages.**
+   - A shows row and note ids, and `scoring.arm_oracle` maps B/C citation requirements onto A's own namespace. A stays diagnostic only.
+   - Oracle validation now covers field types, a non-empty accepted set, feasibility of `cite_any`, and the reserved `conflict` token.
+   - `summarize` rejects unexpected task/arm records.
+   - `admit_evidence` recomputes class and status from the raw output.
+   - Stage gates require the fixed denominators (`scoring.STAGES`). Token criterion 7 needs exactly N·k measured values.
+4. **Exact schema and truncated reads.**
+   - Exact envelope keys per arm, recursive item, scope, source and side schemas, and a bytes cap per arm.
+   - Atoms are lossless canonical JSON, so the string `"true"` and the boolean `true` differ. B labelled values must be canonical JSON.
+   - Expansion content must equal the fact's own records.
+   - F03b: a truncated read is `unknown` even when matching rows were seen. A lookup with any truncated required read is `unknown`.
+5. **Case package.** `cases.validate_package` enforces the frozen design: 50 tasks, 5 categories × 10, 4 answerable per category, at least 2 tempting cases per category, 6 disjoint dev tasks, and an S1 set of 10 with 2 per category and 4 answerable, plus the hash. Rendering RES-02's fixtures awaits their schema; nothing was invented.
 
 ## Offline cost and call assumptions (no route authorized; nothing measured on a model)
 - **Call ceilings:** per run, 1 call plus at most 2 expansions, so 3 calls. That gives S0 = 27, S1 = 270 and S2 = 1,350 calls (PF1 plan §8).

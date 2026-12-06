@@ -32,7 +32,7 @@
  "B": {
   "arm": "B",
   "budget_bytes": 4000,
-  "evidence": "Question: Is any contractor in dept X an admin?\nVocabulary: contractor_admin_none@current, contractor_admin_present@current\nPrincipal: p_emp (policy acl-v17)\n[u1] contractor admin in dept X: cannot be determined from your access; no rows from it are shown.\n  Evidence status: unknown\n  Support: unverified\n  Scope: viewer\n  Visible to principal: p_emp\n  Under policy: acl-v17\n  Not covered: partition P_con outside your access (policy acl-v17)\nOmitted for budget (authorized; not shown and not expandable): none\nExpandable handles: none",
+  "evidence": "Question: Is any contractor in dept X an admin?\nVocabulary: contractor_admin_none@current, contractor_admin_present@current\nPrincipal: p_emp (policy acl-v17)\n[u1] contractor admin in dept X: cannot be determined from your access; no rows from it are shown.\n  Evidence status: \"unknown\"\n  Support: \"unverified\"\n  Scope: \"viewer\"\n  Visible to principal: \"p_emp\"\n  Under policy: \"acl-v17\"\n  Not covered: \"partition P_con outside your access (policy acl-v17)\"\nOmitted for budget (authorized; not shown and not expandable): none\nExpandable handles: none",
   "expand_caps": {
    "max_bytes": 4000,
    "max_calls": 2

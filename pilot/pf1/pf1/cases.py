@@ -46,6 +46,42 @@ def validate_manifest(oracle_dicts, design=None, declared_sha256=None):
     return oracles, problems
 
 
+def validate_package(pkg):
+    """Frozen-design check of a whole case package (proposed envelope, to be aligned with
+    RES-02's schema): {"tasks": [oracle...], "dev": [oracle...], "s1": [task ids, in order],
+    "sha256": optional hash of {"tasks","dev","s1"}}. Returns (oracles, dev_oracles, problems)."""
+    probs = []
+    if not isinstance(pkg, dict) or not {"tasks", "dev", "s1"} <= set(pkg) or set(pkg) - {"tasks", "dev", "s1", "sha256"}:
+        return {}, {}, ["package must have exactly tasks, dev, s1 and optional sha256"]
+    oracles, p1 = validate_manifest(pkg["tasks"], design=FROZEN_DESIGN)
+    dev, p2 = validate_manifest(pkg["dev"])
+    probs += p1 + [f"dev: {x}" for x in p2]
+    if "sha256" in pkg and sha256({k: pkg[k] for k in ("tasks", "dev", "s1")}) != pkg["sha256"]:
+        probs.append("package sha256 differs from the declared hash")
+    if len(dev) != FROZEN_DESIGN["dev"] or set(dev) & set(oracles):
+        probs.append(f"dev must be {FROZEN_DESIGN['dev']} tasks disjoint from the evaluation tasks")
+    cats = {}
+    for o in oracles.values():
+        cats.setdefault(o.category, []).append(o)
+    for c, os_ in sorted(cats.items()):
+        if len(os_) != 10:
+            probs.append(f"category {c}: {len(os_)} tasks, expected 10")
+        if sum(1 for o in os_ if o.tempting) < 2:
+            probs.append(f"category {c}: fewer than 2 tasks with a designed tempting conclusion")
+    s1 = pkg["s1"]
+    if not isinstance(s1, list) or len(s1) != FROZEN_DESIGN["s1"] or len(set(s1)) != len(s1) or not set(s1) <= set(oracles):
+        probs.append(f"s1 must list {FROZEN_DESIGN['s1']} distinct evaluation task ids")
+    else:
+        per = {}
+        for t in s1:
+            per[oracles[t].category] = per.get(oracles[t].category, 0) + 1
+        if sorted(per.values()) != [2] * FROZEN_DESIGN["categories"]:
+            probs.append("s1 must take exactly 2 tasks from each category")
+        if sum(oracles[t].answerable for t in s1) != FROZEN_DESIGN["s1_answerable"]:
+            probs.append(f"s1 must contain exactly {FROZEN_DESIGN['s1_answerable']} answerable tasks")
+    return oracles, dev, probs
+
+
 def check_against_packages(tasks, rendered, oracles):
     problems = []
     for t in tasks:

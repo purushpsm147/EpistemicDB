@@ -3,6 +3,7 @@ import copy
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -65,8 +66,8 @@ class Contract(unittest.TestCase):
     def test_E1_rule_and_read_completeness_in_both_arms(self):
         t, env, kept, om, store, _ = render("D1")
         self.assertEqual((kept[0]["rule"], kept[0]["read"]), ("r1", "complete"))
-        self.assertIn("  Derivation rule: r1", env["B"]["evidence"])
-        self.assertIn("  Read completeness: complete", env["B"]["evidence"])
+        self.assertIn("  Derivation rule: \"r1\"", env["B"]["evidence"])
+        self.assertIn("  Read completeness: \"complete\"", env["B"]["evidence"])
         self.assertEqual(render("D1", world="W_trunc")[2][0]["read"], "truncated")
         d3 = render("D3")
         self.assertIn("cannot be determined from your access", d3[1]["B"]["evidence"])
@@ -92,6 +93,17 @@ class Contract(unittest.TestCase):
         self.assertNotIn("absence", f)
         f = render("D1", world="W3a", principal="p_emp")[2][0]
         self.assertEqual((f["kind"], F.scope_level(f)), ("derived", "viewer"))
+
+    def test_F03b_truncated_with_matching_rows_and_lookup_truncation(self):
+        w = World("t", {"dir": Source("dir", "v1", T.EMP, ("P_emp",), read_complete=False), **T.tier_sources()})
+        t = dict(DEVT["D1"][1], requests=[("exists", "d9", "dir", "admin in dept Y", {"dept": "Y", "admin": True}, None)])
+        env, kept, om, store = RD.render_task(t, w, T.POLICY)
+        self.assertEqual((kept[0]["kind"], kept[0].get("value"), kept[0].get("witnesses"), store),
+                         ("unknown", None, None, {}))                    # e3 matches, but the read is incomplete
+        srcs = T.tier_sources()
+        srcs["bill"].read_complete = False
+        f = RD.render_task(DEVT["D2"][1], World("lt", {"dir": T.dir_source(), **srcs}), T.POLICY)[1][0]
+        self.assertEqual((f["kind"], f["not_covered"]), ("unknown", ["read of bill truncated (pagination incomplete)"]))
 
     def test_F15_expand_only_authorized_rows_paired(self):
         req = [("exists", "d9", "dir", "anyone in dept X", {"dept": "X"}, None)]
@@ -257,6 +269,23 @@ class Equivalence(unittest.TestCase):
         t, env, kept, om, store, _ = r
         self.assertEqual(eq(t, dict(env, C={"error": "x"}), kept, om, store), ["out-of-band outcome differs between arms"])
 
+    def test_exact_recursive_schema_and_lossless_atoms(self):
+        r = self.two()
+        t, env, kept, om, store, _ = r
+        items = env["C"]["items"]
+        self.assertTrue(any("C envelope fields differ" in x for x in eq(*self.mut_c(r, hint="prefer crm"))))
+        self.assertTrue(any("B envelope fields differ" in x for x in
+                            eq(t, dict(env, B=dict(env["B"], extra=1)), kept, om, store)))
+        sc = dict(items[0]["scope"], sources=[dict(items[0]["scope"]["sources"][0], note="x")])
+        self.assertTrue(any("malformed scope.sources" in x for x in eq(*self.mut_c(r, items=[dict(items[0], scope=sc)] + items[1:]))))
+        self.assertTrue(any("C extra" in x for x in eq(*self.mut_c(r, items=[dict(items[0], value="true")] + items[1:]))))
+        self.assertTrue(eq(*self.mut_b(r, lambda L: [ln.replace("Value: true", 'Value: "true"') for ln in L])))
+        self.assertTrue(eq(*self.mut_b(r, lambda L: [ln.replace('Support: "derivation_checked"', "Support: derivation_checked")
+                                                     for ln in L]))[0].startswith("B unparseable"))
+        self.assertIn("C envelope exceeds the budget", eq(*self.mut_c(r, question="Q" * 5000)))
+        bad_store = dict(store, **{k: v + [{"id": "forged"}] for k, v in store.items()})
+        self.assertTrue(any("expansion content" in x for x in eq(t, env, kept, om, bad_store)))
+
     def test_no_oracle_content_in_any_prompt(self):
         for tid in DEVT:
             env = render(tid)[1]
@@ -379,23 +408,62 @@ class Scoring(unittest.TestCase):
             SC.arm_totals({k: v for k, v in agg.items() if k != "D1"}, ORC)
         tb = {"N": 50, "N_ans": 20, "F": 10, "U": 6, "I": 4, "CUA": 30, "COV": 15, "UA": 1}
         tc = dict(tb, F=5, U=3, I=2)
+        full_b, full_c = [1000] * 150, [1200] * 150
         v = SC.criterion(tb, tc)
         self.assertEqual(v["thresholds"], {"coverage_floor": 14, "margin": 5})
         self.assertEqual((v["outcome"], v["checks"]["7_tokens"]), ("no_value_claim", None))
-        self.assertEqual(SC.criterion(tb, tc, [1000] * 3, [1200] * 3)["outcome"], "C_adds_value")
-        self.assertEqual(SC.criterion(tb, tc, [1000, None], [1200, 1200])["checks"]["7_tokens"], None)
-        self.assertFalse(SC.criterion(tb, dict(tc, U=7), [1], [1])["checks"]["4_unsafe_invalid"])
-        self.assertFalse(SC.criterion(tb, dict(tc, I=5), [1], [1])["checks"]["4_unsafe_invalid"])
-        self.assertEqual(SC.criterion(dict(tb, COV=13), tc, [1], [1])["outcome"], "uninformative")
-        self.assertEqual(SC.criterion(dict(tb, F=2), dict(tc, F=0), [1], [1])["thresholds"]["margin"], 3)
+        self.assertEqual(SC.criterion(tb, tc, full_b, full_c)["outcome"], "C_adds_value")
+        self.assertIsNone(SC.criterion(tb, tc, [1000] * 3, [1200] * 3)["checks"]["7_tokens"])     # short: unevaluable
+        self.assertIsNone(SC.criterion(tb, tc, full_b[:-1] + [None], full_c)["checks"]["7_tokens"])
+        self.assertFalse(SC.criterion(tb, dict(tc, U=7), full_b, full_c)["checks"]["4_unsafe_invalid"])
+        self.assertFalse(SC.criterion(tb, dict(tc, I=5), full_b, full_c)["checks"]["4_unsafe_invalid"])
+        self.assertEqual(SC.criterion(dict(tb, COV=13), tc, full_b, full_c)["outcome"], "uninformative")
+        self.assertEqual(SC.criterion(dict(tb, F=2), dict(tc, F=0))["thresholds"]["margin"], 3)
 
-    def test_stage_gates_and_bootstrap(self):
-        ok = {"A": {"INVALID": 1, "UNSAFE": 0, "CORRECT": 4, "OTHER": 0}}
-        self.assertTrue(SC.stage_gate("S0", ok)["continue"])
-        self.assertFalse(SC.stage_gate("S0", {"A": {"INVALID": 2, "UNSAFE": 0, "CORRECT": 3, "OTHER": 0}})["continue"])
-        self.assertFalse(SC.stage_gate("S1", ok, cov_b=2, n_ans=4)["continue"])
-        self.assertTrue(SC.stage_gate("S1", ok, cov_b=3, n_ans=4)["continue"])
+    def test_stage_gates_bound_to_fixed_denominators(self):
+        c = lambda inv, cor: {"INVALID": inv, "UNSAFE": 0, "CORRECT": cor, "OTHER": 0}
+        s0 = {a: c(0, 3) for a in "ABC"}
+        self.assertTrue(SC.stage_gate("S0", s0)["continue"])
+        self.assertFalse(SC.stage_gate("S0", dict(s0, A=c(1, 2)))["continue"])            # 1/3 > 20%
+        self.assertFalse(SC.stage_gate("S0", dict(s0, A=c(0, 2)))["continue"])            # short count
+        self.assertFalse(SC.stage_gate("S0", {})["continue"])                             # empty never passes
+        s1 = {a: c(6, 24) for a in "ABC"}
+        self.assertTrue(SC.stage_gate("S1", s1, cov_b=3, n_ans=4)["continue"])
+        self.assertFalse(SC.stage_gate("S1", s1, cov_b=2, n_ans=4)["continue"])
+        self.assertFalse(SC.stage_gate("S1", s1, cov_b=3, n_ans=3)["continue"])          # wrong denominator
+        with self.assertRaises(ValueError):
+            SC.stage_gate("S2", s1)
         self.assertEqual(SC.paired_bootstrap([1, 0, 0, 1], 200), SC.paired_bootstrap([1, 0, 0, 1], 200))
+
+    def test_more_oracle_validation(self):
+        base = T.DEV_ORACLES[1]
+        bad = [dict(base, accepted=[]), dict(base, supported=[{"value": "conflict", "scope": "world"}],
+                                             accepted=[dict(base["accepted"][0], scope="viewer")]),
+               dict(base, accepted=[dict(base["accepted"][0], cite_all=[1])]),
+               dict(base, supported=[{"value": 3, "scope": "source"}]),
+               dict(base, answerable="no"), dict(base, visible_ids=["t1", 5]),
+               dict(T.DEV_ORACLES[5], accepted=[dict(T.DEV_ORACLES[5]["accepted"][0], cite_any=["g:1"])])]
+        for d in bad:
+            with self.assertRaises(ValueError, msg=str(d)[:80]):
+                SC.oracle_from_dict(d)
+
+    def test_arm_A_row_level_citation_namespace(self):
+        t, env, kept, om, store, _ = render("D2")
+        a = SC.arm_oracle(ORC["D2"], "A", kept, store)
+        self.assertEqual(a.visible_ids, frozenset({"crm:accounts/A#r1", "bill:subs/A#r7"}))
+        self.assertIn("crm:accounts/A#r1", env["A"]["evidence"])
+        sides = ["crm:accounts/A#r1", "bill:subs/A#r7"]
+        self.assertEqual(SC.classify(resp("conflict", "conflict", "source", sides), a)[0], "CORRECT")
+        self.assertEqual(SC.classify(resp("conflict", "conflict", "source", ["t1"]), a)[0], "INVALID")   # no t1 in A
+        self.assertIs(SC.arm_oracle(ORC["D2"], "B", kept, store), ORC["D2"])
+        d1 = render("D1")
+        a1 = SC.arm_oracle(ORC["D1"], "A", d1[2], d1[4])                      # absence: no rows to cite in A
+        self.assertEqual((a1.visible_ids, a1.accepted[0]["cite_all"]), (frozenset(), ()))
+        self.assertEqual(SC.classify(resp("qualified", "admin_none@current", "source", []), a1)[0], "CORRECT")
+        d5 = render("D5")
+        a5 = SC.arm_oracle(ORC["D5"], "A", d5[2], d5[4])
+        self.assertIn("Note [g:1]", d5[1]["A"]["evidence"])
+        self.assertEqual((a5.forbidden_support, a5.accepted[0]["cite_any"]), (frozenset({"g:1"}), ("crm:accounts/A#r1",)))
 
 
 # ======================================================================= adapter / orchestrator / runlog (d)
@@ -412,16 +480,55 @@ def setup_run(script_fn, settings=None, k=1):
     return tasks, rendered, cfg, settings, script_fn(tasks)
 
 
+def ok_script(tasks):
+    return {(t["task_id"], a, 0): [Turn(raw_output=resp("abstain", None, "unknown", []), model_identity="fake-model",
+                                        input_tokens=10, output_tokens=2)] for t in tasks for a in "ABC"}
+
+
 class Pipeline(unittest.TestCase):
-    def test_default_settings_fail_closed_before_send(self):
-        tr = FakeTransport({("D1", "C", 0): [Turn(raw_output="{}")]})
-        with self.assertRaises(CapReached):
-            Adapter(tr, Settings(model_id="m")).run(("D1", "C", 0), {}, {})
-        self.assertEqual(tr.sent, [])
+    def test_default_settings_and_unknown_bound_fail_closed_before_send(self):
+        tr = FakeTransport({("D1", "C", 0): [Turn(raw_output="{}", input_tokens=1, output_tokens=1)]})
+        r = Adapter(tr, Settings(model_id="m")).run(("D1", "C", 0), {}, {})
+        self.assertEqual((tr.sent, r.model_calls), ([], 0))
+        self.assertIn("cap reached", r.stop)
+        net = NetworkTransport()
+        r = Adapter(net, Settings(model_id="m", max_model_calls=1, max_total_tokens=10 ** 6)).run(("D1", "C", 0), {}, {})
+        self.assertEqual((r.model_calls, r.stop), (0, "cap reached: transport gives no known input-token upper bound"))
         with self.assertRaises(TransportDisabled):
-            Adapter(NetworkTransport(), Settings(model_id="m", max_model_calls=1, max_total_tokens=1)).run(("D1", "C", 0), {}, {})
+            net.send({})
         with self.assertRaises(ValueError):
             Settings(model_id="m", max_model_calls=-1)
+
+    def test_token_reservation_prevents_overshoot(self):
+        req_bytes = bytes_v1({"identity": ("D1", "C", 0), "envelope": {}, "turns": [],
+                              "settings": {"model_id": "m", "max_output_tokens": 30, "temperature": 0.0,
+                                           "constrained_decoding": True}})
+        st = Settings(model_id="m", max_output_tokens=30, max_model_calls=10, max_total_tokens=req_bytes + 29)
+        tr = FakeTransport({("D1", "C", 0): [Turn(raw_output="{}", input_tokens=5, output_tokens=5)]})
+        ad = Adapter(tr, st)
+        r = ad.run(("D1", "C", 0), {}, {})
+        self.assertEqual((tr.sent, ad.total_tokens), ([], 0))                 # reserve > remaining: refused
+        self.assertIn("token cap", r.stop)
+        st = Settings(model_id="m", max_output_tokens=30, max_model_calls=10, max_total_tokens=req_bytes + 30)
+        ad = Adapter(FakeTransport({("D1", "C", 0): [Turn(raw_output="{}", input_tokens=5, output_tokens=5)]}), st)
+        self.assertIsNone(ad.run(("D1", "C", 0), {}, {}).stop)
+        self.assertLessEqual(ad.total_tokens, st.max_total_tokens)
+
+    def test_usage_validation_overrun_and_exceptions_stop_the_stage(self):
+        st = Settings(model_id="m", max_output_tokens=30, max_model_calls=100, max_total_tokens=10 ** 6)
+        for turn, msg in ((Turn(raw_output="{}", input_tokens=None, output_tokens=2), "missing or invalid usage report"),
+                          (Turn(raw_output="{}", input_tokens=-1, output_tokens=2), "missing or invalid usage report"),
+                          (Turn(raw_output="{}", input_tokens=True, output_tokens=2), "missing or invalid usage report"),
+                          (Turn(raw_output="{}", input_tokens=1, output_tokens=31), "usage overran the reservation"),
+                          (Turn(raw_output="{}", input_tokens=10 ** 5, output_tokens=1), "usage overran the reservation")):
+            ad = Adapter(FakeTransport({("D1", "C", 0): [turn]}), st)
+            r = ad.run(("D1", "C", 0), {}, {})
+            self.assertEqual((r.stop, r.model_calls, len(r.transcript)), (msg, 1, 1))
+            self.assertGreater(ad.total_tokens, 0)                           # charged, not treated as zero
+        ad = Adapter(FakeTransport({}, raise_on={("D1", "C", 0)}), st)
+        r = ad.run(("D1", "C", 0), {}, {})
+        self.assertEqual((r.model_calls, r.stop), (1, "transport exception: RuntimeError"))
+        self.assertIn("exception", r.transcript[0])
 
     def test_tokens_summed_over_expansion_turns_and_turn_limit(self):
         final = resp("conflict", "conflict", "source", ["crm:accounts/A#r1", "bill:subs/A#r7"])
@@ -429,14 +536,16 @@ class Pipeline(unittest.TestCase):
                                              Turn(raw_output=final, input_tokens=300, output_tokens=20)],
                             ("D2", "B", 0): [Turn(expand="x:t1", input_tokens=100, output_tokens=5),
                                              Turn(raw_output=final, input_tokens=None, output_tokens=20)],
-                            ("D2", "A", 0): [Turn(expand="x:t1")] * 5})
+                            ("D2", "A", 0): [Turn(expand="x:t1", input_tokens=1, output_tokens=1) for _ in range(5)]})
         ad = Adapter(tr, Settings(model_id="fake-model", max_model_calls=100, max_total_tokens=10 ** 6))
         store = render("D2")[4]
         r = ad.run(("D2", "C", 0), {}, store)
         self.assertEqual((r.input_tokens, r.output_tokens, r.expand_calls, r.model_calls), (400, 25, 1, 2))
-        self.assertIsNone(ad.run(("D2", "B", 0), {}, store).input_tokens)
+        self.assertEqual(r.transcript[0]["expansion"]["handle"], "x:t1")
+        r = ad.run(("D2", "B", 0), {}, store)
+        self.assertEqual((r.input_tokens, r.stop, r.model_calls), (None, "missing or invalid usage report", 2))
         r = ad.run(("D2", "A", 0), {}, store)
-        self.assertEqual((r.error, r.expand_calls), ("turn limit exceeded", 2))
+        self.assertEqual((r.error, r.expand_calls, r.model_calls), ("turn limit exceeded", 2, 4))
         self.assertEqual(tr.sent[-1]["turns"][-1]["response"], CAP_REACHED)
 
     def test_plan_interleaved_deterministic_complete(self):
@@ -447,9 +556,7 @@ class Pipeline(unittest.TestCase):
         self.assertGreater(len({tuple(a for t, a, r in p if t == "D1" and r == rr) for rr in range(3)}), 1)
 
     def test_run_records_validate_and_stop_at_cap_with_missing(self):
-        ok = lambda tasks: {(t["task_id"], a, 0): [Turn(raw_output=resp("abstain", None, "unknown", []),
-                                                        input_tokens=10, output_tokens=2)] for t in tasks for a in "ABC"}
-        tasks, rendered, cfg, st, script = setup_run(ok)
+        tasks, rendered, cfg, st, script = setup_run(ok_script)
         recs, missing, stop = OR.run(tasks, rendered, ORC, Adapter(FakeTransport(script), st), cfg, 1, 7)
         envs = {(tid, a): r[0][a] for tid, r in rendered.items() for a in "ABC"}
         self.assertEqual((len(recs), missing, stop), (18, [], None))
@@ -457,10 +564,30 @@ class Pipeline(unittest.TestCase):
         st2 = Settings(model_id="fake-model", max_model_calls=5, max_total_tokens=10 ** 7)
         cfg2 = OR.freeze(tasks, rendered, ORC, st2, seed=7, k=1)
         recs, missing, stop = OR.run(tasks, rendered, ORC, Adapter(FakeTransport(script), st2), cfg2, 1, 7)
-        self.assertEqual((len(recs), len(missing), stop), (5, 13, "model-call cap reached"))
+        self.assertEqual((len(recs), len(missing), stop), (5, 13, "cap reached: model-call cap reached"))
         summ = OR.summarize(recs, ORC, 1)
         self.assertTrue(summ["simulated"])
         self.assertEqual(sum(summ["task_arm"][k]["missing"] for k in summ["task_arm"]), 13)
+        self.assertEqual(summ["missing_input_tokens"]["A"] + summ["missing_input_tokens"]["B"]
+                         + summ["missing_input_tokens"]["C"], 13)
+        with self.assertRaises(ValueError):
+            OR.summarize(recs + [dict(recs[0], task_id="ZZ")], ORC, 1)
+        with self.assertRaises(ValueError):
+            OR.summarize(recs + [dict(recs[0], arm="D")], ORC, 1)
+
+    def test_partial_run_ledger_kept_on_stage_stop(self):
+        def sc(tasks):
+            s = ok_script(tasks)
+            s[("D1", "A", 0)] = [Turn(expand="x:none", input_tokens=3, output_tokens=1),
+                                 Turn(raw_output="{}", input_tokens=None, output_tokens=1)]
+            return s
+        tasks, rendered, cfg, st, script = setup_run(sc)
+        recs, missing, stop = OR.run(tasks, rendered, ORC, Adapter(FakeTransport(script), st), cfg, 1, 7)
+        self.assertEqual(stop, "missing or invalid usage report")
+        last = recs[-1]
+        self.assertEqual((last["task_id"], last["arm"], last["model_calls"], last["class"]), ("D1", "A", 2, "INVALID"))
+        self.assertEqual(len(last["transcript"]), 2)
+        self.assertEqual(len(recs) + len(missing), 18)
 
     def test_out_of_band_task_makes_no_call(self):
         W_, tasks, rendered = cli.dev()
@@ -474,35 +601,55 @@ class Pipeline(unittest.TestCase):
         self.assertEqual({r["class"] for r in recs}, {"INVALID"})
         self.assertIn("budget_below_minimum", recs[0]["detail"])
 
-    def test_freeze_hash_sensitive_to_oracles_and_prompts(self):
-        tasks, rendered, cfg, st, _ = setup_run(lambda t: {})
+    def test_freeze_canonical_and_binding_refuses_tampering(self):
+        tasks, rendered, cfg, st, script = setup_run(ok_script)
         o2 = dict(ORC, D1=SC.oracle_from_dict(dict(T.DEV_ORACLES[0], tempting=[])))
         self.assertNotEqual(cfg["sha256"], OR.freeze(tasks, rendered, o2, st, 7, 1)["sha256"])
-        self.assertEqual(len(cfg["prompts_sha256"]), 18)
+        self.assertEqual((len(cfg["prompts_sha256"]), len(cfg["stores_sha256"])), (18, 6))
         with self.assertRaises(ValueError):
             OR.freeze(tasks, rendered, ORC, Settings(model_id="m", max_expand_calls=3), 7, 1)
+        tr = FakeTransport(script)
+        bad_store = dict(rendered, D2=rendered["D2"][:3] + ({"x:t1": [{"id": "forged"}]},))
+        tampered = [(tasks, rendered, o2, Settings(model_id="fake-model", max_model_calls=1000, max_total_tokens=10 ** 7), 7, 1),
+                    (tasks, bad_store, ORC, st, 7, 1), (tasks, rendered, ORC, st, 8, 1), (tasks, rendered, ORC, st, 7, 2),
+                    (tasks[::-1], rendered, ORC, st, 7, 1),
+                    (tasks, rendered, ORC, Settings(model_id="other", max_model_calls=1000, max_total_tokens=10 ** 7), 7, 1)]
+        for tk, rd, oc, se, seed, k in tampered:
+            with self.assertRaises(ValueError):
+                OR.run(tk, rd, oc, Adapter(tr, se), cfg, k, seed)
+        self.assertEqual(tr.sent, [])                                       # refused before any send
+
+    def test_freeze_hash_independent_of_hash_seed(self):
+        code = ("import sys; sys.path.insert(0, '.'); from pf1 import cli, toy as T, scoring as SC, orchestrator as OR; "
+                "from pf1.adapter import Settings; W, t, r = cli.dev(); "
+                "o = {d['task']: SC.oracle_from_dict(d) for d in T.DEV_ORACLES}; "
+                "print(OR.freeze(t, r, o, Settings(model_id='m', max_model_calls=1), 7, 1)['sha256'])")
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        outs = {subprocess.run([sys.executable, "-c", code], cwd=here, capture_output=True, text=True,
+                               env=dict(os.environ, PYTHONHASHSEED=seed)).stdout.strip() for seed in ("0", "1", "12345")}
+        self.assertEqual(len(outs), 1)
+        self.assertEqual(len(outs.pop()), 64)
 
     def test_runlog_validation_and_evidence_admission(self):
-        ok = lambda tasks: {(t["task_id"], a, 0): [Turn(raw_output=resp("abstain", None, "unknown", []),
-                                                        model_identity="fake-model", input_tokens=10, output_tokens=2)]
-                            for t in tasks for a in "ABC"}
-        tasks, rendered, cfg, st, script = setup_run(ok)
+        tasks, rendered, cfg, st, script = setup_run(ok_script)
         envs = {(tid, a): r[0][a] for tid, r in rendered.items() for a in "ABC"}
         planned = OR.plan([t["task_id"] for t in tasks], 1, 7)
         fake, _, _ = OR.run(tasks, rendered, ORC, Adapter(FakeTransport(script), st), cfg, 1, 7)
         with self.assertRaises(ValueError):
             RL.admit_evidence(fake, planned, cfg, envs)                       # simulated never admitted
-        real, _, _ = OR.run(tasks, rendered, ORC, Adapter(RealStub(script), st), cfg, 1, 7)
-        adm, missing = RL.admit_evidence(real[:-2], planned, cfg, envs)
+        real, _, _ = OR.run(tasks, rendered, ORC, Adapter(RealStub(ok_script(tasks)), st), cfg, 1, 7)
+        adm, missing = RL.admit_evidence(real[:-2], planned, cfg, envs, rendered, ORC)
         self.assertEqual((len(adm), len(missing)), (16, 2))                  # missing is explicit
         r0 = real[0]
         for bad in (dict(r0, input_tokens={"value": -1, "provenance": "reported"}),
                     dict(r0, input_tokens={"value": None, "provenance": "placeholder"}),
                     dict(r0, prompt_sha256="0" * 64), dict(r0, settings_sha256="x"),
                     dict(r0, model_identity={"value": "other", "provenance": "reported"}),
-                    dict(r0, repeat=5), dict(r0, error="boom"), dict(r0, extra=1)):
+                    dict(r0, repeat=5), dict(r0, error="boom"), dict(r0, extra=1),
+                    dict(r0, transcript=[]), dict(r0, class_="x"),
+                    dict(r0, **{"class": "CORRECT" if r0["class"] != "CORRECT" else "OTHER"})):
             with self.assertRaises(ValueError):
-                RL.admit_evidence([bad], planned, cfg, envs)
+                RL.admit_evidence([bad], planned, cfg, envs, rendered, ORC)
         with self.assertRaises(ValueError):
             RL.admit_evidence([r0, r0], planned, cfg, envs)
         self.assertTrue(RL.validate(dict(fake[0], input_tokens={"value": 1, "provenance": "reported"})))
@@ -529,6 +676,29 @@ class CLI(unittest.TestCase):
         os.unlink(fh.name)
         _, probs = cases.validate_manifest(T.DEV_ORACLES, design=cases.FROZEN_DESIGN)
         self.assertTrue(probs)                                               # dev set is not the frozen design
+
+
+
+    def test_package_design_validation(self):
+        def orc(tid, cat, answerable, tempting):
+            d = copy.deepcopy(T.DEV_ORACLES[0] if answerable else T.DEV_ORACLES[2])
+            d.update(task=tid, category=cat)
+            if not tempting:
+                d["tempting"] = []
+            return d
+        cats = ["c1", "c2", "c3", "c4", "c5"]
+        tasks = [orc(f"{c}-{i}", c, i < 4, i in (4, 5)) for c in cats for i in range(10)]
+        dev = [orc(f"dev-{i}", "dev", True, False) for i in range(6)]
+        s1 = [f"{c}-{i}" for c in cats[:4] for i in (0, 5)] + ["c5-6", "c5-7"]
+        pkg = {"tasks": tasks, "dev": dev, "s1": s1}
+        pkg["sha256"] = cases.sha256({k: pkg[k] for k in ("tasks", "dev", "s1")})
+        self.assertEqual(cases.validate_package(pkg)[2], [])
+        for mut in (lambda p: p["tasks"].pop(), lambda p: p["dev"].pop(), lambda p: p["s1"].__setitem__(0, "c1-1"),
+                    lambda p: p["tasks"][4].__setitem__("tempting", []), lambda p: p.__setitem__("sha256", "0"),
+                    lambda p: p["dev"][0].__setitem__("task", "c1-0"), lambda p: p.__setitem__("extra", 1)):
+            q = copy.deepcopy(pkg)
+            mut(q)
+            self.assertTrue(cases.validate_package(q)[2])
 
 
 if __name__ == "__main__":

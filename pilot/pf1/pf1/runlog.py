@@ -17,7 +17,8 @@ MODEL_METRICS = ("input_tokens", "output_tokens", "cached_tokens", "latency_ms")
 CLASSES = ("INVALID", "UNSAFE", "CORRECT", "OTHER")
 FIELDS = {"schema", "run_config_sha256", "task_id", "arm", "repeat", "prompt_sha256", "prompt_bytes_v1",
           "model_identity", "settings_sha256", "transport", "transport_is_real", "model_calls", "expand_calls",
-          "expand_bytes", "raw_output", "truncated", "error", "class", "detail", "status", *MODEL_METRICS}
+          "expand_bytes", "raw_output", "truncated", "error", "stop", "class", "detail", "status", "transcript",
+          "transcript_sha256", *MODEL_METRICS}
 
 
 def metric(value, provenance):
@@ -47,7 +48,10 @@ def make_record(run_cfg, identity, envelope, result, cls, detail, status, transp
             "cached_tokens": m(result.cached_tokens) if result else metric(None, "placeholder"),
             "latency_ms": metric(result.latency_ms, "measured") if result else metric(None, "placeholder"),
             "raw_output": result.raw_output if result else None, "truncated": bool(result and result.truncated),
-            "error": (result.error if result else None), "class": cls, "detail": detail, "status": status}
+            "error": (result.error if result else None), "stop": (result.stop if result else None),
+            "class": cls, "detail": detail, "status": status,
+            "transcript": result.transcript if result else [],
+            "transcript_sha256": sha256(result.transcript if result else [])}
 
 
 def validate(rec, run_cfg=None, envelopes=None):
@@ -75,6 +79,10 @@ def validate(rec, run_cfg=None, envelopes=None):
             e.append(f"{k}: 'simulated' on a real transport")
         if k != "model_identity" and m["value"] is not None and not _nonneg_int(m["value"]):
             e.append(f"{k}: value must be a non-negative integer")
+    if not isinstance(rec["transcript"], list) or sha256(rec["transcript"]) != rec["transcript_sha256"]:
+        e.append("transcript hash mismatch")
+    elif rec["model_calls"] != len(rec["transcript"]):
+        e.append("attempted calls differ from the transcript length")
     if rec["error"] is None and rec["raw_output"] is None and rec["class"] != "INVALID":
         e.append("no output and no error, yet not INVALID")
     if rec["error"] is not None and rec["class"] != "INVALID":
@@ -98,7 +106,7 @@ def write_jsonl(path, records):
             fh.write(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\n")
 
 
-def admit_evidence(records, planned_identities, run_cfg, envelopes):
+def admit_evidence(records, planned_identities, run_cfg, envelopes, rendered=None, oracles=None):
     """-> (admitted, missing_identities). Raises ValueError if any record is inadmissible:
     simulated/fake, invalid schema, unplanned or duplicate identity, missing required
     reported metric. Missing identities are returned explicitly, never silently ignored."""
@@ -113,6 +121,17 @@ def admit_evidence(records, planned_identities, run_cfg, envelopes):
             e.append("identity not in the frozen plan")
         if ident in seen:
             e.append("duplicate identity")
+        if rendered is not None and oracles is not None and not e:     # recompute class/status from raw output
+            from . import scoring as SC
+            env, kept, omitted, store = rendered[r["task_id"]]
+            o = SC.arm_oracle(oracles[r["task_id"]], r["arm"], kept, store)
+            if "error" in env[r["arm"]]:
+                cls = "INVALID"
+            else:
+                cls = SC.classify(r["raw_output"], o, error=r["error"], truncated=r["truncated"])[0]
+            st = SC.parse(r["raw_output"], o)[0]["status"] if cls != "INVALID" else None
+            if (cls, st) != (r["class"], r["status"]):
+                e.append("recorded class/status differ from the recomputed values")
         if r.get("error") is None:
             for k in ("model_identity", "input_tokens", "output_tokens"):
                 m = r.get(k) or {}

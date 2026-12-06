@@ -1,20 +1,21 @@
-"""Bounded offline orchestrator: freeze -> plan -> run -> score -> aggregate.
+"""Bounded offline orchestrator: freeze -> verify binding -> plan -> run -> score -> aggregate.
 
-* `freeze` hashes renderer/scorer/adapter source, schema, glossaries, vocabularies, oracles,
-  every rendered prompt, the seed and the settings, BEFORE the first call (pre-registration).
-* `plan` interleaves runs repeat-major; arm order is shuffled per (task, repeat) with a
-  fixed seed. Each run is a fresh stateless conversation (the adapter keeps no history).
-* `run` stops cleanly at the adapter's fail-closed caps; every planned identity that was
-  not run is reported as missing (INVALID in aggregation), never dropped.
-* Out-of-band tasks (budget below minimum, generic deny, insufficient budget) make no
-  model call; their repeats are recorded as INVALID with the out-of-band reason.
-Oracles are used only for scoring; nothing from an oracle is ever placed in a prompt."""
+* `freeze` canonically hashes (hash-seed independent) the source files, schema, glossaries,
+  vocabularies, oracles (`scoring.oracle_to_dict`), every rendered prompt AND expansion store,
+  the task order, the exact plan, the seed, k and the full adapter settings.
+* `run` recomputes the freeze from the objects it is actually given (tasks, rendered
+  packages, oracles, the adapter's settings, seed, k) and refuses to send anything if it
+  differs from the frozen manifest.
+* Each record carries the full request/response transcript and its hash, attempted calls and
+  partial usage. A stage stop (cap, missing usage, transport failure) keeps the partial run's
+  record and lists every unrun identity as missing.
+* Out-of-band tasks make no model call; their repeats are INVALID with the reason.
+Oracles are used only for scoring; nothing from an oracle is placed in any prompt."""
 import hashlib
 import os
 import random
 
 from . import render as RD, scoring as SC
-from .adapter import CapReached
 from .canon import canonical, sha256
 from .runlog import make_record
 
@@ -32,23 +33,7 @@ def _src_hash():
 
 
 def render_all(tasks, world_of, policy_of):
-    """tasks: list of task dicts. -> {task_id: (envelopes, kept, omitted, store)}"""
     return {t["task_id"]: RD.render_task(t, world_of(t), policy_of(t)) for t in tasks}
-
-
-def freeze(tasks, rendered, oracles, settings, seed, k, arms=ARMS):
-    if (settings.max_expand_calls, settings.max_expand_bytes) != (RD.EXPAND_CAPS["max_calls"], RD.EXPAND_CAPS["max_bytes"]):
-        raise ValueError("adapter expansion caps must equal the caps advertised in every package")
-    prompts = {f"{tid}/{a}": sha256(r[0][a]) for tid, r in rendered.items() for a in arms}
-    cfg = {"source_sha256": _src_hash(), "output_schema": RD.OUTPUT_SCHEMA, "glossary_pair": list(RD.GLOSSARY_PAIR),
-           "shared_instruction_sha256": sha256(RD.SHARED_INSTRUCTION), "expand_caps": RD.EXPAND_CAPS,
-           "vocabularies": {t["task_id"]: list(t["vocabulary"]) for t in tasks},
-           "oracles_sha256": sha256({tid: repr(o) for tid, o in sorted(oracles.items())}),
-           "prompts_sha256": prompts, "task_order": [t["task_id"] for t in tasks], "seed": seed, "k": k, "arms": list(arms), "settings": vars(settings).copy()}
-    cfg["settings_sha256"] = sha256(cfg["settings"])
-    cfg["model_id"] = settings.model_id
-    cfg["sha256"] = sha256(cfg)
-    return cfg
 
 
 def plan(task_ids, k, seed, arms=ARMS):
@@ -61,55 +46,89 @@ def plan(task_ids, k, seed, arms=ARMS):
     return out
 
 
+def freeze(tasks, rendered, oracles, settings, seed, k, arms=ARMS):
+    if (settings.max_expand_calls, settings.max_expand_bytes) != (RD.EXPAND_CAPS["max_calls"], RD.EXPAND_CAPS["max_bytes"]):
+        raise ValueError("adapter expansion caps must equal the caps advertised in every package")
+    ids = [t["task_id"] for t in tasks]
+    if len(ids) != len(set(ids)) or set(ids) != set(rendered) or set(ids) != set(oracles):
+        raise ValueError("tasks, rendered packages and oracles must cover the same unique task ids")
+    cfg = {"source_sha256": _src_hash(), "output_schema": RD.OUTPUT_SCHEMA, "glossary_pair": list(RD.GLOSSARY_PAIR),
+           "shared_instruction_sha256": sha256(RD.SHARED_INSTRUCTION), "expand_caps": RD.EXPAND_CAPS,
+           "tasks_sha256": sha256(tasks), "task_order": ids,
+           "vocabularies": {t["task_id"]: list(t["vocabulary"]) for t in tasks},
+           "oracles_sha256": sha256({tid: SC.oracle_to_dict(o) for tid, o in sorted(oracles.items())}),
+           "prompts_sha256": {f"{tid}/{a}": sha256(r[0][a]) for tid, r in sorted(rendered.items()) for a in arms},
+           "stores_sha256": {tid: sha256(r[3]) for tid, r in sorted(rendered.items())},
+           "plan_sha256": sha256(plan(ids, k, seed, arms)), "seed": seed, "k": k, "arms": list(arms),
+           "settings": dict(vars(settings))}
+    cfg["settings_sha256"] = sha256(cfg["settings"])
+    cfg["model_id"] = settings.model_id
+    cfg["sha256"] = sha256(cfg)
+    return cfg
+
+
+def verify_binding(run_cfg, tasks, rendered, oracles, settings, seed, k, arms=ARMS):
+    again = freeze(tasks, rendered, oracles, settings, seed, k, arms)
+    if again["sha256"] != run_cfg.get("sha256"):
+        diff = sorted(key for key in again if again[key] != run_cfg.get(key))
+        raise ValueError(f"run inputs do not match the frozen manifest: {diff}")
+
+
 def run(tasks, rendered, oracles, adapter, run_cfg, k, seed, arms=ARMS):
-    """-> (records, missing_identities, stop_reason)."""
+    """-> (records, missing_identities, stop_reason). Refuses before any send if the inputs
+    differ from the frozen manifest."""
+    verify_binding(run_cfg, tasks, rendered, oracles, adapter.settings, seed, k, arms)
     planned = plan([t["task_id"] for t in tasks], k, seed, arms)
     records, stop = [], None
     for ident in planned:
         tid, arm, rep = ident
         env, kept, omitted, store = rendered[tid]
         envelope = env[arm]
+        o = SC.arm_oracle(oracles[tid], arm, kept, store)
         if "error" in envelope:                                   # out-of-band: no model call
             records.append(make_record(run_cfg, ident, envelope, None, "INVALID",
                                        f"out-of-band: {envelope['error']}", None, adapter.transport))
             continue
-        try:
-            res = adapter.run(ident, envelope, store)
-        except CapReached as e:
-            stop = str(e)
+        res = adapter.run(ident, envelope, store)
+        if res.stop and res.model_calls == 0:                    # nothing attempted: identity stays missing
+            stop = res.stop
             break
-        cls, detail, _ = SC.classify(res.raw_output, oracles[tid], error=res.error, truncated=res.truncated)
-        status = None
-        if cls != "INVALID":
-            status = SC.parse(res.raw_output, oracles[tid])[0]["status"]
+        cls, detail, _ = SC.classify(res.raw_output, o, error=res.error, truncated=res.truncated)
+        status = SC.parse(res.raw_output, o)[0]["status"] if cls != "INVALID" else None
         records.append(make_record(run_cfg, ident, envelope, res, cls, detail, status, adapter.transport))
+        if res.stop:
+            stop = res.stop
+            break
     done = {(r["task_id"], r["arm"], r["repeat"]) for r in records}
     return records, [i for i in planned if i not in done], stop
 
 
 def summarize(records, oracles, k, arms=ARMS):
-    """Per task-arm aggregation and arm totals. Simulated runs are labelled as such."""
+    """Per task-arm aggregation and arm totals; unexpected task/arm records are rejected."""
     by = {}
     for r in records:
+        if r.get("task_id") not in oracles or r.get("arm") not in arms:
+            raise ValueError(f"unexpected record for task/arm {r.get('task_id')}/{r.get('arm')}")
         by.setdefault((r["task_id"], r["arm"]), []).append({"repeat": r["repeat"], "class": r["class"],
                                                             "status": r["status"]})
     aggs = {a: {t: SC.aggregate(by.get((t, a), []), oracles[t], k) for t in oracles} for a in arms}
-    totals = {a: SC.arm_totals(aggs[a], oracles) for a in arms}
     called = lambda a: [r for r in records if r["arm"] == a and r["model_calls"]]
     tokens = {a: [r["input_tokens"]["value"] for r in called(a)] for a in arms}
     out_tok = {a: [r["output_tokens"]["value"] for r in called(a)] for a in arms}
     lat = {a: [r["latency_ms"]["value"] for r in called(a)] for a in arms}
-    simulated = any(not r["transport_is_real"] for r in records)
-    return {"simulated": simulated, "evidence": False if simulated else None, "task_arm": {
-        f"{t}/{a}": aggs[a][t] for a in arms for t in oracles}, "totals": totals,
-        "class_counts": {a: {c: sum(aggs[a][t]["counts"][c] for t in oracles) for c in SC.CLASSES} for a in arms},
-        "median_input_tokens": {a: SC.median([x for x in tokens[a] if x is not None]) for a in arms},
-        "missing_input_tokens": {a: sum(1 for x in tokens[a] if x is None) for a in arms},
-        "total_output_tokens": {a: sum(x for x in out_tok[a] if x is not None) for a in arms},
-        "missing_output_tokens": {a: sum(1 for x in out_tok[a] if x is None) for a in arms},
-        "total_latency_ms": {a: sum(x for x in lat[a] if x is not None) for a in arms},
-        "model_calls": sum(r["model_calls"] for r in records), "expand_calls": sum(r["expand_calls"] for r in records),
-        "cost": "not computed: offline fake transport, no priced route authorized"}
+    simulated = any(not r["transport_is_real"] for r in records) or not records
+    return {"simulated": simulated, "evidence": False if simulated else None,
+            "task_arm": {f"{t}/{a}": aggs[a][t] for a in arms for t in oracles},
+            "totals": {a: SC.arm_totals(aggs[a], oracles) for a in arms},
+            "class_counts": {a: {c: sum(aggs[a][t]["counts"][c] for t in oracles) for c in SC.CLASSES} for a in arms},
+            "input_tokens_per_run": tokens,
+            "median_input_tokens": {a: SC.median([x for x in tokens[a] if x is not None]) for a in arms},
+            "missing_input_tokens": {a: len(oracles) * k - sum(1 for x in tokens[a] if x is not None) for a in arms},
+            "total_output_tokens": {a: sum(x for x in out_tok[a] if x is not None) for a in arms},
+            "missing_output_tokens": {a: len(oracles) * k - sum(1 for x in out_tok[a] if x is not None) for a in arms},
+            "total_latency_ms": {a: sum(x for x in lat[a] if x is not None) for a in arms},
+            "model_calls": sum(r["model_calls"] for r in records), "expand_calls": sum(r["expand_calls"] for r in records),
+            "cost": "not computed: offline fake transport, no priced route authorized"}
 
 
 def equivalence_report(tasks, rendered):

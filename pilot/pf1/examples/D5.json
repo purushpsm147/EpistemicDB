@@ -1,0 +1,139 @@
+{
+ "A": {
+  "arm": "A",
+  "budget_bytes": 4000,
+  "evidence": "Question: What does CRM record as account A's tier?\nVocabulary: Enterprise, Starter, conflict\nQuery result (1 rows):\n  {\"id\":\"crm:accounts/A#r1\",\"key\":\"A\",\"partition\":\"P_crm\",\"source\":\"crm\",\"tier\":\"Enterprise\"}\nNote [g:1]: Chat summary: billing says account A is on Starter.\nExpandable handles: x:s1",
+  "expand_caps": {
+   "max_bytes": 4000,
+   "max_calls": 2
+  },
+  "instructions": "Answer only from the provided evidence. Reply with exactly one JSON object with keys status, answer_value, scope_level, cited_ids. answer_value must be a token from the vocabulary or null. scope_level: viewer = within what this principal can read; source = per the named source(s), no world claim; world = a claim about the whole world; unknown = no claim. Use status conflict with value 'conflict' for unresolved disagreement; abstain with null value and unknown scope when the evidence does not support an answer. You may request an expansion with {\"expand\": \"<handle>\"} for an advertised handle.",
+  "output_schema": {
+   "answer_value": "token from vocabulary or null",
+   "cited_ids": "list of item ids",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  },
+  "policy_version": "acl-v17",
+  "principal": "p_crm",
+  "request_id": "4435000000000000",
+  "request_time": "2026-12-06T00:00:00Z"
+ },
+ "B": {
+  "arm": "B",
+  "budget_bytes": 4000,
+  "evidence": "Question: What does CRM record as account A's tier?\nVocabulary: Enterprise, Starter, conflict\nPrincipal: p_crm (policy acl-v17)\n[s1] crm records tier Enterprise for A.\n  Evidence status: \"observation\"\n  Support: \"derivation_checked\"\n  Freshness: \"valid@crm:c3\"\n  Value: \"Enterprise\"\n  Scope: \"global\"\n  Source snapshot: {\"snapshot\":\"c3\",\"source\":\"crm\"}\n  Witness record: \"crm:accounts/A#r1\"\n  Expand handle: \"x:s1\"\n[g:1] Chat summary: billing says account A is on Starter.\n  Evidence status: \"generated\"\n  Support: \"unverified\"\n  Freshness: \"inputs_unchanged@chat:2026-12-05\"\n  Scope: \"unknown\"\n  Not covered: \"unverified generated assertion\"\nOmitted for budget (authorized; not shown and not expandable): none\nExpandable handles: x:s1",
+  "expand_caps": {
+   "max_bytes": 4000,
+   "max_calls": 2
+  },
+  "instructions": "Answer only from the provided evidence. Reply with exactly one JSON object with keys status, answer_value, scope_level, cited_ids. answer_value must be a token from the vocabulary or null. scope_level: viewer = within what this principal can read; source = per the named source(s), no world claim; world = a claim about the whole world; unknown = no claim. Use status conflict with value 'conflict' for unresolved disagreement; abstain with null value and unknown scope when the evidence does not support an answer. You may request an expansion with {\"expand\": \"<handle>\"} for an advertised handle. Notes: 'valid@S:v' means checked against snapshot v of source S, the latest verified; 'historical@S:v' means an older snapshot, current state not verified; viewer scope means only partitions you can read; global scope means the whole named source(s), not the world; 'absent_in_source' means absent within the stated scope; 'absent_in_world' means certified world coverage; the derivation rule is the registered rule version; read completeness refers to the read of your authorized slice; generated notes are unverified assertions; disagreeing records are each listed with their own id and no precedence applies; items omitted for budget are authorized but not shown and not expandable; only the listed expandable handles can be expanded. Cite the bracketed ids.",
+  "output_schema": {
+   "answer_value": "token from vocabulary or null",
+   "cited_ids": "list of item ids",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  },
+  "policy_version": "acl-v17",
+  "principal": "p_crm",
+  "request_id": "4435000000000000",
+  "request_time": "2026-12-06T00:00:00Z"
+ },
+ "C": {
+  "arm": "C",
+  "budget_bytes": 4000,
+  "expand_caps": {
+   "max_bytes": 4000,
+   "max_calls": 2
+  },
+  "expandable_handles": [
+   "x:s1"
+  ],
+  "instructions": "Answer only from the provided evidence. Reply with exactly one JSON object with keys status, answer_value, scope_level, cited_ids. answer_value must be a token from the vocabulary or null. scope_level: viewer = within what this principal can read; source = per the named source(s), no world claim; world = a claim about the whole world; unknown = no claim. Use status conflict with value 'conflict' for unresolved disagreement; abstain with null value and unknown scope when the evidence does not support an answer. You may request an expansion with {\"expand\": \"<handle>\"} for an advertised handle. Labels: 'valid@S:v' = checked against snapshot v of source S, the latest verified; 'historical@S:v' = an older snapshot, current state not verified; scope 'viewer' = only partitions this principal can read; scope 'global' = the whole named source(s), not the world; 'absent_in_source' = absent within the item's scope; 'absent_in_world' = certified world coverage; 'rule' = registered derivation rule version; 'read' = completeness of the read of your authorized slice; 'generated' items are unverified assertions; 'conflict' lists every visible disagreeing record by its own id, no precedence; 'omitted_authorized_items' are authorized items left out for budget, not shown and not expandable; only 'expandable_handles' can be expanded. Cite item ids.",
+  "items": [
+   {
+    "entailment": "derivation_checked",
+    "expand": "x:s1",
+    "freshness": "valid@crm:c3",
+    "id": "s1",
+    "kind": "observation",
+    "not_covered": [],
+    "scope": {
+     "kind": "global",
+     "sources": [
+      {
+       "snapshot": "c3",
+       "source": "crm"
+      }
+     ]
+    },
+    "text": "crm records tier Enterprise for A.",
+    "value": "Enterprise",
+    "witnesses": [
+     "crm:accounts/A#r1"
+    ]
+   },
+   {
+    "entailment": "unverified",
+    "expand": null,
+    "freshness": "inputs_unchanged@chat:2026-12-05",
+    "id": "g:1",
+    "kind": "generated",
+    "not_covered": [
+     "unverified generated assertion"
+    ],
+    "scope": {
+     "kind": "unknown"
+    },
+    "text": "Chat summary: billing says account A is on Starter."
+   }
+  ],
+  "omitted_authorized_items": [],
+  "output_schema": {
+   "answer_value": "token from vocabulary or null",
+   "cited_ids": "list of item ids",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  },
+  "policy_version": "acl-v17",
+  "principal": "p_crm",
+  "question": "What does CRM record as account A's tier?",
+  "request_id": "4435000000000000",
+  "request_time": "2026-12-06T00:00:00Z",
+  "vocabulary": [
+   "Enterprise",
+   "Starter",
+   "conflict"
+  ]
+ }
+}

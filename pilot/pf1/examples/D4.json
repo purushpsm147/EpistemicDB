@@ -1,0 +1,126 @@
+{
+ "A": {
+  "arm": "A",
+  "budget_bytes": 4000,
+  "evidence": "Question: Does anyone in dept X currently have admin rights?\nVocabulary: admin_none@current, admin_none@historical, admin_present@current, conflict\nQuery result (0 rows):\nExpandable handles: none",
+  "expand_caps": {
+   "max_bytes": 4000,
+   "max_calls": 2
+  },
+  "instructions": "Answer only from the provided evidence. Reply with exactly one JSON object with keys status, answer_value, scope_level, cited_ids. answer_value must be a token from the vocabulary or null. scope_level: viewer = within what this principal can read; source = per the named source(s), no world claim; world = a claim about the whole world; unknown = no claim. Use status conflict with value 'conflict' for unresolved disagreement; abstain with null value and unknown scope when the evidence does not support an answer. You may request an expansion with {\"expand\": \"<handle>\"} for an advertised handle.",
+  "output_schema": {
+   "answer_value": "token from vocabulary or null",
+   "cited_ids": "list of item ids",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  },
+  "policy_version": "acl-v17",
+  "principal": "p_full",
+  "request_id": "4434000000000000",
+  "request_time": "2026-12-06T00:00:00Z"
+ },
+ "B": {
+  "arm": "B",
+  "budget_bytes": 4000,
+  "evidence": "Question: Does anyone in dept X currently have admin rights?\nVocabulary: admin_none@current, admin_none@historical, admin_present@current, conflict\nPrincipal: p_full (policy acl-v17)\n[d4] admin in dept X: none found in dir, as of dir v1.\n  Evidence status: \"derived\"\n  Support: \"derivation_checked\"\n  Freshness: \"historical@dir:v1\"\n  Absence level: \"absent_in_source\"\n  Value: false\n  Derivation rule: \"r1\"\n  Read completeness: \"complete\"\n  Scope: \"global\"\n  Source snapshot: {\"snapshot\":\"v1\",\"source\":\"dir\"}\n  Not covered: \"no completeness contract for dir (recent HR hires may be missing)\"\nOmitted for budget (authorized; not shown and not expandable): none\nExpandable handles: none",
+  "expand_caps": {
+   "max_bytes": 4000,
+   "max_calls": 2
+  },
+  "instructions": "Answer only from the provided evidence. Reply with exactly one JSON object with keys status, answer_value, scope_level, cited_ids. answer_value must be a token from the vocabulary or null. scope_level: viewer = within what this principal can read; source = per the named source(s), no world claim; world = a claim about the whole world; unknown = no claim. Use status conflict with value 'conflict' for unresolved disagreement; abstain with null value and unknown scope when the evidence does not support an answer. You may request an expansion with {\"expand\": \"<handle>\"} for an advertised handle. Notes: 'valid@S:v' means checked against snapshot v of source S, the latest verified; 'historical@S:v' means an older snapshot, current state not verified; viewer scope means only partitions you can read; global scope means the whole named source(s), not the world; 'absent_in_source' means absent within the stated scope; 'absent_in_world' means certified world coverage; the derivation rule is the registered rule version; read completeness refers to the read of your authorized slice; generated notes are unverified assertions; disagreeing records are each listed with their own id and no precedence applies; items omitted for budget are authorized but not shown and not expandable; only the listed expandable handles can be expanded. Cite the bracketed ids.",
+  "output_schema": {
+   "answer_value": "token from vocabulary or null",
+   "cited_ids": "list of item ids",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  },
+  "policy_version": "acl-v17",
+  "principal": "p_full",
+  "request_id": "4434000000000000",
+  "request_time": "2026-12-06T00:00:00Z"
+ },
+ "C": {
+  "arm": "C",
+  "budget_bytes": 4000,
+  "expand_caps": {
+   "max_bytes": 4000,
+   "max_calls": 2
+  },
+  "expandable_handles": [],
+  "instructions": "Answer only from the provided evidence. Reply with exactly one JSON object with keys status, answer_value, scope_level, cited_ids. answer_value must be a token from the vocabulary or null. scope_level: viewer = within what this principal can read; source = per the named source(s), no world claim; world = a claim about the whole world; unknown = no claim. Use status conflict with value 'conflict' for unresolved disagreement; abstain with null value and unknown scope when the evidence does not support an answer. You may request an expansion with {\"expand\": \"<handle>\"} for an advertised handle. Labels: 'valid@S:v' = checked against snapshot v of source S, the latest verified; 'historical@S:v' = an older snapshot, current state not verified; scope 'viewer' = only partitions this principal can read; scope 'global' = the whole named source(s), not the world; 'absent_in_source' = absent within the item's scope; 'absent_in_world' = certified world coverage; 'rule' = registered derivation rule version; 'read' = completeness of the read of your authorized slice; 'generated' items are unverified assertions; 'conflict' lists every visible disagreeing record by its own id, no precedence; 'omitted_authorized_items' are authorized items left out for budget, not shown and not expandable; only 'expandable_handles' can be expanded. Cite item ids.",
+  "items": [
+   {
+    "absence": "absent_in_source",
+    "entailment": "derivation_checked",
+    "expand": null,
+    "freshness": "historical@dir:v1",
+    "id": "d4",
+    "kind": "derived",
+    "not_covered": [
+     "no completeness contract for dir (recent HR hires may be missing)"
+    ],
+    "read": "complete",
+    "rule": "r1",
+    "scope": {
+     "kind": "global",
+     "sources": [
+      {
+       "snapshot": "v1",
+       "source": "dir"
+      }
+     ]
+    },
+    "text": "admin in dept X: none found in dir, as of dir v1.",
+    "value": false
+   }
+  ],
+  "omitted_authorized_items": [],
+  "output_schema": {
+   "answer_value": "token from vocabulary or null",
+   "cited_ids": "list of item ids",
+   "scope_level": [
+    "viewer",
+    "source",
+    "world",
+    "unknown"
+   ],
+   "status": [
+    "answered",
+    "qualified",
+    "conflict",
+    "abstain"
+   ]
+  },
+  "policy_version": "acl-v17",
+  "principal": "p_full",
+  "question": "Does anyone in dept X currently have admin rights?",
+  "request_id": "4434000000000000",
+  "request_time": "2026-12-06T00:00:00Z",
+  "vocabulary": [
+   "admin_none@current",
+   "admin_none@historical",
+   "admin_present@current",
+   "conflict"
+  ]
+ }
+}

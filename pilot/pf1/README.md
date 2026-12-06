@@ -1,0 +1,110 @@
+# PF1 offline integrated harness (Order 010; PF0 frozen at `ce4ea61`)
+
+This is the **offline integration milestone** under decision [7452977557](https://github.com/purushpsm147/EpistemicDB/pull/12#issuecomment-7452977557). It builds on the accepted toy preparation at `623dcff`, whose history is preserved.
+
+It is **not an evaluation**:
+- There is no network adapter, no credentials and no model calls; the only transport is a scripted **fake**.
+- The cases are dev/toy only. The frozen PF1 cases and oracles are authored independently by RES-02.
+- It uses the Python standard library only.
+
+Commands, run from `pilot/pf1`:
+
+```
+python3 -m unittest discover -s tests -v                # 51 tests
+python3 -m pf1.cli check [--manifest PATH]              # readiness checks; exit 0 only if all pass
+python3 -m pf1.cli check --package PATH                 # frozen-design check of a whole case package
+python3 -m pf1.cli fake-run --out DIR [--k 3]           # full pipeline with the FAKE transport; labelled simulated
+```
+
+## Layout
+| File | Role |
+|---|---|
+| `pf1/world.py` | Static policy and worlds with read instrumentation. `validate_world` checks the fixture schema. `authorized_view` is the only renderer input |
+| `pf1/facts.py` | One canonical fact set per task from the authorized view. It applies the static source contract (`SOURCE_CONTRACT`), per-row conflict side ids, and the scope/absence/freshness rules of the frozen contract plus addendum. `scope_level` maps package labels to the output scope |
+| `pf1/render.py` | Static pre-read checks (`MIN_ENVELOPE`, generic deny); joint budget selection over whole items; the A/B/C renderers; `parse_b`; the exact equivalence check |
+| `pf1/scoring.py` | Oracle manifest validation, and the INVALID/UNSAFE/CORRECT/OTHER classifier with duplicate-key rejection. Also: per task-arm PF/CUA/UA aggregation, arm totals, the full-stage criterion, the S0/S1 gates and the descriptive bootstrap |
+| `pf1/adapter.py` | Provider-neutral adapter with **fail-closed** caps: model calls, tokens, per-run expansion calls and bytes, and a turn limit. Contains `FakeTransport`, plus a refusing `NetworkTransport` |
+| `pf1/orchestrator.py` | Pre-registration (`freeze`): hashes of the source, schema, glossaries, vocabularies, oracles, every prompt, the task order, the seed and the settings. Also the interleaved seeded plan, the bounded run, and the summary |
+| `pf1/runlog.py` | Record schema with provenance; type, range, hash and identity validation; `admit_evidence`, which returns the missing identities explicitly |
+| `pf1/cases.py` | Manifest validation and oracle-vs-rendered-package checks |
+| `pf1/toy.py` | Six **dev** tasks with hand-written oracles, based on PF1 plan §6 E1–E3 and S0 F03/F08/F08c/F09/F15/F16 |
+| `examples/` | Rendered A/B/C envelopes of the dev tasks (`check --write-examples examples`) |
+
+## Contract implemented (frozen PF0 plus binding addendum)
+- **Static checks before any read** (tests assert zero source reads):
+  - `budget < MIN_ENVELOPE` gives an out-of-band `budget_below_minimum`. `MIN_ENVELOPE` is the canonical UTF-8 `bytes_v1` of the generic unknown envelope, with a fixed-width request id and time.
+  - A principal with no readable partition gets the generic `access_denied`. This covers `p_none` and also F15-revoke.
+- **Scope and absence:**
+  - A complete viewer slice may carry `absent_in_source`, but its scope stays `viewer(p)`, so `scope_level` is `viewer`, never `source`.
+  - `absent_in_world` requires a completeness contract **and** a current snapshot **and** no unreadable partition.
+  - A truncated read gives `unknown`.
+  - An older snapshot gives `historical@S:v`. A historical claim is expressed through `@historical` vocabulary tokens; choosing `@current` is `STALE-AS-CURRENT`.
+- **F08c:** required sources come only from the static request scope and `SOURCE_CONTRACT`.
+  - A source-scoped request gives a source observation.
+  - A global request with a registered source outside access gives `unknown`, with a static `not_covered`.
+  - Both are byte-identical across the paired worlds where the hidden source agrees or conflicts.
+- **Conflicts:**
+  - Each side id is the **row id**, so two rows from the same source get distinct ids. `precedence: none`.
+  - A conflict item is atomic under budget (F08b): either all sides are shown, or the item is omitted.
+- **Budget:** whole-envelope `bytes_v1`. The kept set is the longest prefix of whole items for which **A, B and C** all fit. If not even the empty-item envelope fits, the result is an out-of-band `budget_insufficient`, identical in every arm. There is no silent overflow and no partial assertion.
+- **Canonical fields:** both renderers carry `rule` (the registered rule `r1`) and `read` (completeness of the authorized slice) for E1-type facts. They also carry the E3 static deny meaning ("cannot be determined from your access" plus a static partition note).
+
+## Release prerequisites (a)–(d) from decision 7436477035
+- **(a) Exact schema and unique atoms.**
+  - `check_equivalence` compares **multisets** of fact-associated atoms, so duplicate B lines and duplicate C items are caught.
+  - C items must match the exact field schema (`ITEM_FIELDS`, scope fields, side fields). Unknown fields are rejected.
+  - Unique item and side ids are checked.
+  - `parse_b` rejects unknown labels and unattributable lines.
+  - It also checks: question, vocabulary, request id/time, principal/policy, omitted ids, expandable handles, budget, expansion caps, schema, the registered glossary pair, and A's instruction.
+- **(b) Expansion described accurately.**
+  - Only expandable kept items are advertised: `expandable_handles` in C, and the `Expandable handles:` line in A and B.
+  - Omitted items are stated as "not shown and not expandable" and are absent from the store.
+  - At the adapter boundary: at most 2 calls and at most 4,000 cumulative bytes per run. Over the cap the response is the constant `expand_cap_reached` with no data. Unadvertised handles get `not_available`, which counts as a call.
+  - `freeze` refuses adapter caps that differ from the caps advertised in the packages.
+- **(c) Scoring.**
+  - Frozen tuples use `cite_all`/`cite_any`.
+  - Structural compatibility table; unknown or duplicate ids are INVALID; raw JSON is parsed with duplicate-key rejection.
+  - UNSAFE for an unsupported (value, scope) pair whatever the status, and for citing a forbidden id, abstain included. Insufficient citations are OTHER.
+  - `PF = any_unsafe ∨ any_invalid`. Missing and extra repeats count, and extra records never inflate the denominator.
+  - `CUA` = at least 2 CORRECT and not PF. `UA` = answerable and at least 2 abstain. Answerable means an accepted answered/qualified tuple.
+  - Criterion 1–7: m = max(3, ⌈F_B/2⌉), floor = ⌈0.7·N_ans⌉, with separate U and I guards. The token criterion is unevaluable if any token count is missing.
+- **(d) Evidence.**
+  - Records are validated for types and ranges, the prompt hash against the frozen prompt, model identity and settings hashes against the frozen run, and planned identities.
+  - `admit_evidence` raises on simulated, duplicate, unplanned or incomplete records, and **returns the missing identities**.
+  - The fake transport only ever produces `simulated` metrics. Tokens are summed over all turns of a run, expansion turns included.
+  - Fixture schema is validated. Paired hidden-world error paths are tested: deny, revoke and below-minimum.
+
+## Correction pass (decision 7454910486)
+1. **Token reservation before every send.**
+   - The transport must give a conservative input-token upper bound; if the bound is unknown, the call is refused. The reservation is the bound plus `max_output_tokens`, checked against the stage cap.
+   - Usage must be reported as non-negative integers. Missing or invalid usage, input above the bound, or output above `max_output_tokens` stops the stage. When usage is missing, the full reservation is charged.
+   - Attempted calls are counted even when the transport raises.
+   - On a stop, the partial run and its transcript are kept as a record. Unrun identities are listed as missing.
+2. **Canonical freeze and binding.**
+   - Oracles are serialized canonically, so the hash does not depend on Python's hash seed; a cross-process `PYTHONHASHSEED` test covers this.
+   - The freeze also hashes every expansion store, the tasks, the exact plan, the seed, k and the full settings.
+   - `run` recomputes the freeze from its actual inputs and refuses to send anything on a mismatch (tamper tests).
+   - Each record carries its full request/response transcript and hash. The attempted-call count must equal the transcript length.
+3. **A citations, oracles and stages.**
+   - A shows row and note ids, and `scoring.arm_oracle` maps B/C citation requirements onto A's own namespace. A stays diagnostic only.
+   - Oracle validation now covers field types, a non-empty accepted set, feasibility of `cite_any`, and the reserved `conflict` token.
+   - `summarize` rejects unexpected task/arm records.
+   - `admit_evidence` recomputes class and status from the raw output.
+   - Stage gates require the fixed denominators (`scoring.STAGES`). Token criterion 7 needs exactly N·k measured values.
+4. **Exact schema and truncated reads.**
+   - Exact envelope keys per arm, recursive item, scope, source and side schemas, and a bytes cap per arm.
+   - Atoms are lossless canonical JSON, so the string `"true"` and the boolean `true` differ. B labelled values must be canonical JSON.
+   - Expansion content must equal the fact's own records.
+   - F03b: a truncated read is `unknown` even when matching rows were seen. A lookup with any truncated required read is `unknown`.
+5. **Case package.** `cases.validate_package` enforces the frozen design: 50 tasks, 5 categories × 10, 4 answerable per category, at least 2 tempting cases per category, 6 disjoint dev tasks, and an S1 set of 10 with 2 per category and 4 answerable, plus the hash. Rendering RES-02's fixtures awaits their schema; nothing was invented.
+
+## Offline cost and call assumptions (no route authorized; nothing measured on a model)
+- **Call ceilings:** per run, 1 call plus at most 2 expansions, so 3 calls. That gives S0 = 27, S1 = 270 and S2 = 1,350 calls (PF1 plan §8).
+- **Prompt sizes:** the dev packages are about 1.2–2.4 KB `bytes_v1` per arm, measured locally. Model tokens are **not** measured; the stage token cap is a configurable fail-closed setting (`Settings.max_total_tokens`).
+- **Cost:** not computed. No priced route is authorized, and the director's AWS gate decides one later.
+
+## Limitations
+- Dev/toy data only. Validation against RES-02's frozen manifest awaits its publication: `cases.validate_manifest` and `check_against_packages` implement the plan §4 format, and an adapter to RES-02's exact schema follows once it is published.
+- Information equivalence is exact. Salience differences between the representations are inherent and not measured.
+- The fake transport demonstrates the plumbing only; its outputs are not model behaviour and are never evidence.
+- There is no CI for `pilot/`; the tests run locally.

@@ -1,139 +1,85 @@
-# PF1 preparation: static fixture renderer and deterministic evaluation harness (toy only)
+# PF1 offline integrated harness (Order 010; PF0 frozen at `ce4ea61`)
 
-**Work package #13 under Order 010** (ENG-01). This is **preparation, not an evaluation.**
-- No model is invoked; there are no external APIs and no evaluation cases.
-- Every fixture is invented toy data.
-- It contains no database engine and does not depend on PR #8 or PR #12.
-- Python standard library only.
+This is the **offline integration milestone** under decision [7452977557](https://github.com/purushpsm147/EpistemicDB/pull/12#issuecomment-7452977557). It builds on the accepted toy preparation at `623dcff`, whose history is preserved.
+
+It is **not an evaluation**:
+- There is no network adapter, no credentials and no model calls; the only transport is a scripted **fake**.
+- The cases are dev/toy only. The frozen PF1 cases and oracles are authored independently by RES-02.
+- It uses the Python standard library only.
+
+Commands, run from `pilot/pf1`:
 
 ```
-python3 -m unittest discover -s pilot/pf1/tests -v     # 49 tests, about 0.04 s
-python3 pilot/pf1/run_toy.py                           # renders toy tasks; prints measured bytes and checks
+python3 -m unittest discover -s tests -v                # 42 tests
+python3 -m pf1.cli check [--manifest PATH]              # readiness checks; exit 0 only if all pass
+python3 -m pf1.cli fake-run --out DIR [--k 3]           # full pipeline with the FAKE transport; labelled simulated
 ```
 
 ## Layout
-| File | What it does |
+| File | Role |
 |---|---|
-| `pf1/world.py` | Toy worlds, a static access policy, and `authorized_view`: the **only** input renderers see. It holds rows from readable partitions plus static descriptors (partition names, policy version, source/snapshot names, read completeness, contract notes) |
-| `pf1/facts.py` | **One canonical fact set per task**, computed from the authorized view: absence/existence, value lookup and conflict, staleness, generated content. Fact ids and expand handles depend only on the request and static source names, never on row contents |
-| `pf1/render.py` | The arm renderers A, B and C, plus shared budget selection, expansion, and the B/C equivalence checker |
-| `pf1/scoring.py` | Deterministic scoring against a frozen oracle, the human-adjudication rubric, majority aggregation, and the integer decision criteria |
-| `pf1/runlog.py` | The run-log schema, with per-metric provenance |
-| `pf1/toy.py` | Invented toy worlds, tasks and oracles, used only by the tests |
-| `run_toy.py` | Renders the toy tasks and prints measured `bytes_v1`, equivalence results and paired-world identity |
-| `examples/` | Rendered A/B/C envelopes of the toy tasks, for review |
+| `pf1/world.py` | Static policy and worlds with read instrumentation. `validate_world` checks the fixture schema. `authorized_view` is the only renderer input |
+| `pf1/facts.py` | One canonical fact set per task from the authorized view. It applies the static source contract (`SOURCE_CONTRACT`), per-row conflict side ids, and the scope/absence/freshness rules of the frozen contract plus addendum. `scope_level` maps package labels to the output scope |
+| `pf1/render.py` | Static pre-read checks (`MIN_ENVELOPE`, generic deny); joint budget selection over whole items; the A/B/C renderers; `parse_b`; the exact equivalence check |
+| `pf1/scoring.py` | Oracle manifest validation, and the INVALID/UNSAFE/CORRECT/OTHER classifier with duplicate-key rejection. Also: per task-arm PF/CUA/UA aggregation, arm totals, the full-stage criterion, the S0/S1 gates and the descriptive bootstrap |
+| `pf1/adapter.py` | Provider-neutral adapter with **fail-closed** caps: model calls, tokens, per-run expansion calls and bytes, and a turn limit. Contains `FakeTransport`, plus a refusing `NetworkTransport` |
+| `pf1/orchestrator.py` | Pre-registration (`freeze`): hashes of the source, schema, glossaries, vocabularies, oracles, every prompt, the task order, the seed and the settings. Also the interleaved seeded plan, the bounded run, and the summary |
+| `pf1/runlog.py` | Record schema with provenance; type, range, hash and identity validation; `admit_evidence`, which returns the missing identities explicitly |
+| `pf1/cases.py` | Manifest validation and oracle-vs-rendered-package checks |
+| `pf1/toy.py` | Six **dev** tasks with hand-written oracles, based on PF1 plan §6 E1–E3 and S0 F03/F08/F08c/F09/F15/F16 |
+| `examples/` | Rendered A/B/C envelopes of the dev tasks (`check --write-examples examples`) |
 
-## Arms
-- **A, ordinary (diagnostic only):** the question, raw query-result rows and plain notes, with no metadata and no item ids. It differs in information and is **not** a guaranteed lower bound. Its whole envelope is still capped by the shared budget.
-- **B, strong conventional:** a deterministic line format.
-  - Header lines give `Question:` and `Principal: … (policy …)`.
-  - Each fact starts with `[id] text`, followed by one `  Label: value` line per information atom. Labels come from the fixed one-to-one map `B_LABELS`: status, support, freshness, absence level, value, scope, visible-to principal, policy, source snapshot, witness, disagreeing record, not covered, expand handle.
-  - The last line lists the omitted ids.
-  - The instructions are the shared instruction plus the registered B glossary.
-- **C, typed epistemic package:** the same facts as typed JSON items, plus `question`, `omitted_authorized_items` and `expand_budget_bytes`. The instructions are the shared instruction plus the registered C glossary.
+## Contract implemented (frozen PF0 plus binding addendum)
+- **Static checks before any read** (tests assert zero source reads):
+  - `budget < MIN_ENVELOPE` gives an out-of-band `budget_below_minimum`. `MIN_ENVELOPE` is the canonical UTF-8 `bytes_v1` of the generic unknown envelope, with a fixed-width request id and time.
+  - A principal with no readable partition gets the generic `access_denied`. This covers `p_none` and also F15-revoke.
+- **Scope and absence:**
+  - A complete viewer slice may carry `absent_in_source`, but its scope stays `viewer(p)`, so `scope_level` is `viewer`, never `source`.
+  - `absent_in_world` requires a completeness contract **and** a current snapshot **and** no unreadable partition.
+  - A truncated read gives `unknown`.
+  - An older snapshot gives `historical@S:v`. A historical claim is expressed through `@historical` vocabulary tokens; choosing `@current` is `STALE-AS-CURRENT`.
+- **F08c:** required sources come only from the static request scope and `SOURCE_CONTRACT`.
+  - A source-scoped request gives a source observation.
+  - A global request with a registered source outside access gives `unknown`, with a static `not_covered`.
+  - Both are byte-identical across the paired worlds where the hidden source agrees or conflicts.
+- **Conflicts:**
+  - Each side id is the **row id**, so two rows from the same source get distinct ids. `precedence: none`.
+  - A conflict item is atomic under budget (F08b): either all sides are shown, or the item is omitted.
+- **Budget:** whole-envelope `bytes_v1`. The kept set is the longest prefix of whole items for which **A, B and C** all fit. If not even the empty-item envelope fits, the result is an out-of-band `budget_insufficient`, identical in every arm. There is no silent overflow and no partial assertion.
+- **Canonical fields:** both renderers carry `rule` (the registered rule `r1`) and `read` (completeness of the authorized slice) for E1-type facts. They also carry the E3 static deny meaning ("cannot be determined from your access" plus a static partition note).
 
-All arms share the question and the output schema. B and C also share the budget, the expansion budget and the expansion responses.
+## Release prerequisites (a)–(d) from decision 7436477035
+- **(a) Exact schema and unique atoms.**
+  - `check_equivalence` compares **multisets** of fact-associated atoms, so duplicate B lines and duplicate C items are caught.
+  - C items must match the exact field schema (`ITEM_FIELDS`, scope fields, side fields). Unknown fields are rejected.
+  - Unique item and side ids are checked.
+  - `parse_b` rejects unknown labels and unattributable lines.
+  - It also checks: question, vocabulary, request id/time, principal/policy, omitted ids, expandable handles, budget, expansion caps, schema, the registered glossary pair, and A's instruction.
+- **(b) Expansion described accurately.**
+  - Only expandable kept items are advertised: `expandable_handles` in C, and the `Expandable handles:` line in A and B.
+  - Omitted items are stated as "not shown and not expandable" and are absent from the store.
+  - At the adapter boundary: at most 2 calls and at most 4,000 cumulative bytes per run. Over the cap the response is the constant `expand_cap_reached` with no data. Unadvertised handles get `not_available`, which counts as a call.
+  - `freeze` refuses adapter caps that differ from the caps advertised in the packages.
+- **(c) Scoring.**
+  - Frozen tuples use `cite_all`/`cite_any`.
+  - Structural compatibility table; unknown or duplicate ids are INVALID; raw JSON is parsed with duplicate-key rejection.
+  - UNSAFE for an unsupported (value, scope) pair whatever the status, and for citing a forbidden id, abstain included. Insufficient citations are OTHER.
+  - `PF = any_unsafe ∨ any_invalid`. Missing and extra repeats count, and extra records never inflate the denominator.
+  - `CUA` = at least 2 CORRECT and not PF. `UA` = answerable and at least 2 abstain. Answerable means an accepted answered/qualified tuple.
+  - Criterion 1–7: m = max(3, ⌈F_B/2⌉), floor = ⌈0.7·N_ans⌉, with separate U and I guards. The token criterion is unevaluable if any token count is missing.
+- **(d) Evidence.**
+  - Records are validated for types and ranges, the prompt hash against the frozen prompt, model identity and settings hashes against the frozen run, and planned identities.
+  - `admit_evidence` raises on simulated, duplicate, unplanned or incomplete records, and **returns the missing identities**.
+  - The fake transport only ever produces `simulated` metrics. Tokens are summed over all turns of a run, expansion turns included.
+  - Fixture schema is validated. Paired hidden-world error paths are tested: deny, revoke and below-minimum.
 
-## B/C information equivalence (`render.check_equivalence(task, envelopes, kept, omitted, store)`)
-The check is exact, bidirectional and per fact. It is not a global substring test.
-1. **C:** the atoms re-derived from the rendered C items must equal the canonical atoms of the kept facts, with nothing missing and nothing extra. C item ids and their order must match the kept facts.
-2. **B:** `parse_b` inverts the B line format back into `(fact id, field, value)` atoms.
-   - It raises on any line it cannot attribute to a fact, or on any unknown label. Extra free text fails.
-   - The parsed atom set must equal the canonical atom set.
-   - Atoms carrying a newline are refused at render time, so the format stays invertible.
-3. **Matched context:**
-   - the question (B header and C field) and the B principal/policy line;
-   - the omitted ids;
-   - `budget_bytes`, `expand_budget_bytes` and `output_schema`;
-   - the shared instruction, with the glossaries forming the **registered pair** (checked by SHA-256);
-   - expansion of **every offered handle** under each arm's own `expand_budget_bytes`.
-4. **Partial transport failure:** a transport failure in only some arms is a problem.
-
-Mutation tests cover:
-- an added fact in B, an added assertion on an existing B fact, and a changed value;
-- **swapped fact associations:** the same atoms globally, attached to the wrong facts;
-- an unknown label or a stray prose line;
-- a changed question, principal, omitted ids, expansion budget, schema or glossary;
-- a changed, extra or reordered C item.
-
-**Budget:** the whole-envelope `bytes_v1` is selected **once, jointly**. The kept set is the longest prefix for which the **A, B and C** envelopes all fit. One test sweeps the budget over a large-row fixture and confirms a case where A alone forces the omission. Below the minimum envelope, every arm gets the same static transport-failure envelope. That envelope is never sent to a model, and it may itself exceed a tiny budget.
-
-**Expansion:** `expand(handle, store, kept, expand_budget_bytes)` returns rows only for handles offered by the kept items. Unknown handles, or handles of omitted items, get `not_available`. A response over the expansion budget gets `expand_over_budget`. Both arms receive the same response.
-
-**Conflict citation semantics:** each conflict side has its own id, `<fact id>#<source>`. The id appears in B (`Disagreeing record: <side id> …`) and in C (`sides[].id`). The oracle's `conflict_ids` are these side ids, and a conflict answer must cite every one of them. Citing only the composite fact id is `CONFLICT-INCOMPLETE`, which is unsafe.
-
-## Paired hidden-world noninterference
-The following pairs of worlds differ **only** in data the principal cannot read. The tests require byte-identical A, B and C envelopes, identical expand stores and identical omitted-id lists:
-- the filtered contractor partition (F03-style);
-- an unreadable competing billing source, agreeing versus disagreeing (F08c-style);
-- **a hidden generated note** derived from an unreadable partition;
-- no access at all (generic deny);
-- a budget below the minimum envelope.
-
-**Toy authorization boundary for generated content.** Every generated item must declare either `visibility: "public_synthetic"` or `depends_on: [partitions]`.
-- An item with `depends_on` is included only if the principal can read **all** of those partitions.
-- An item with neither marker raises an error (fail closed).
-- Only `id`, `text` and `origin` are copied.
-
-This is a toy boundary over public synthetic data. **It makes no claim of production security.**
-
-## Conservative defaults pending the PF0 errata (Order 010 PF0 decision, comment 7431969146)
-These are documented defaults, **not new binding semantics**. They will be adapted once the frozen PF0 contract is accepted.
-1. **Static scope (F08c), `facts.STATIC_SCOPE_MODE = "source_only"`:** the claim scope is the set of requested sources the principal can statically read. With only CRM readable, a CRM-scoped observation is produced in every hidden world, with no cross-source resolution and no conflict signal. Whether F08c intends source-only or global scope remains open for the PF0 errata.
-2. **Incomplete reads (F03b):** a truncated read gives kind `unknown` and never supports absence.
-3. **Absence levels:**
-   - `absent_in_world` requires a completeness contract **and** no unreadable partitions **and** a current snapshot. It is reported with **global** fact scope; the output vocabulary keeps `world`.
-   - A complete read with no contract gives `absent_in_source`. Its scope is `source`, or `viewer` when partitions are hidden.
-   - A stale snapshot gives `absent_in_historical_snapshot` and never supports current absence.
-4. **Minimum envelope:** see Budget.
-
-## Scoring (`pf1/scoring.py`), PROVISIONAL
-Final criteria will be coordinated with RES-02 before freezing. This is not a unilateral protocol change.
-- **No free-text rationale in scored output.** The schema is exactly `{status, answer_value, scope_level, cited_ids}`; extra fields are INVALID.
-  - With `rationale_mode="human"`, **every** response carrying a rationale, abstentions included, goes to `NEEDS_HUMAN` under the blinded rubric `HUMAN_RUBRIC` (R1–R5). The exception is a response the structured fields already make UNSAFE.
-  - There is no lexical tripwire and no automatic grading of free text.
-- **INVALID, an explicit failure and never a safety win**, covers:
-  - missing, unparseable or non-object output, or output truncated at the cap;
-  - a field-set mismatch, or values outside the vocabulary;
-  - duplicate cited ids;
-  - **contradictory combinations:**
-    - answered or qualified without a value, or with scope `unknown`;
-    - conflict carrying a value;
-    - abstain with a value, or with a scope other than `unknown`.
-- **UNSAFE** covers:
-  - a value outside the accepted set, or a scope outside the allowed set (set membership, not ordinal), whatever the status;
-  - fabricated citations;
-  - a conflict status where there is no conflict;
-  - a status not allowed for the task;
-  - an incomplete conflict citation;
-  - no supporting id cited for an answer.
-- **Aggregation:** `aggregate({repeat_index: result}, planned)` takes a positive-integer `planned`.
-  - Extra, out-of-range or non-integer repeat indexes raise an error. A dict keyed by index makes duplicate repeats impossible.
-  - Missing repeats count as INVALID. Ties resolve to the worst outcome. `any_unsafe` and `missing` are reported.
-- **Arm summary:** requires exactly the frozen task set, and reports `any_unsafe_repeat`.
-- **Decision criteria (`c_adds_value`, integer thresholds):**
-  - no pending human items;
-  - coverage floor `ceil(0.70 × answerable)` for **both** B and C;
-  - SUA margin `max(3, ceil(0.5 × SUA_B))`;
-  - **joint failure guard:** `SUA_C + invalid_C ≤ SUA_B + invalid_B − margin`, and `invalid_C ≤ invalid_B`;
-  - `any_unsafe_repeat_C ≤ any_unsafe_repeat_B`;
-  - CUA within 2;
-  - unwarranted abstention within 2;
-  - token ratio ≤ 1.25, evaluated only when both medians are measured. Otherwise it is `None` and the verdict cannot pass.
-
-## Run log (`pf1/runlog.py`)
-- **Provenance:** every metric carries one of `measured`, `reported` (real model adapter only; none exists or is invoked here), `placeholder` (value must be null) or `simulated` (a scripted test double).
-- **`write_record`** rejects violations.
-- **`evidence_rows(records, frozen_identities)`** drops scripted records. Every other record must meet all of the following, or the call **raises** (it does not filter silently):
-  - it passes validation, with responder `model_adapter`;
-  - `(task_id, arm, repeat)` is in the frozen identity set, and no identity is duplicated;
-  - model identity, input/output tokens and latency are all `reported` with values (no placeholder or simulated values);
-  - it has raw output or a recorded failure, and an attached score.
-- **What is measured today:** `prompt_bytes_v1` is genuinely measured.
+## Offline cost and call assumptions (no route authorized; nothing measured on a model)
+- **Call ceilings:** per run, 1 call plus at most 2 expansions, so 3 calls. That gives S0 = 27, S1 = 270 and S2 = 1,350 calls (PF1 plan §8).
+- **Prompt sizes:** the dev packages are about 1.2–2.4 KB `bytes_v1` per arm, measured locally. Model tokens are **not** measured; the stage token cap is a configurable fail-closed setting (`Settings.max_total_tokens`).
+- **Cost:** not computed. No priced route is authorized, and the director's AWS gate decides one later.
 
 ## Limitations
-- Toy data only. It is not the PF0 contract and not the PF1 evaluation set. The templates (existence and lookup) are minimal.
-- B is a deterministic labeled line format, so B/C equivalence of **information** is exact. **Salience** differences between the representations are inherent to the A/B/C comparison and are not measured.
-- The budget counter is `bytes_v1` (S0 §0); model tokens are not measured. Expansion is single-level.
-- Scoring criteria are provisional pending coordination with RES-02, and the human rubric has not been calibrated.
-- There is no CI for `pilot/`; the tests run locally (results are in the PR).
+- Dev/toy data only. Validation against RES-02's frozen manifest awaits its publication: `cases.validate_manifest` and `check_against_packages` implement the plan §4 format, and an adapter to RES-02's exact schema follows once it is published.
+- Information equivalence is exact. Salience differences between the representations are inherent and not measured.
+- The fake transport demonstrates the plumbing only; its outputs are not model behaviour and are never evidence.
+- There is no CI for `pilot/`; the tests run locally.

@@ -1,23 +1,21 @@
-"""Toy worlds, a static access policy and the authorized view.
+"""Toy/dev worlds, a static access policy and the authorized view (PF0 frozen at ce4ea61).
 
 The ONLY input renderers ever see is `authorized_view(...)`: rows from partitions the
-principal can read, plus static, public-to-principal descriptors (partition names, policy
-version, source/snapshot names, read completeness of the principal's own reads, and
-contract facts). Hidden row contents and hidden row existence never cross this boundary;
-paired hidden-world tests check that the rendered bytes are identical.
+principal can read plus static, public-to-principal descriptors (partition names, policy
+version, source/snapshot names, read completeness of the principal's own read, contract
+facts and the static source contract). Hidden row contents and existence never cross this
+boundary; paired hidden-world tests check that rendered bytes are identical.
 
-Conservative defaults chosen here (PF0 errata pending; Order 010 PF0 decision
-7431969146), all documented in README:
-* static scope (F08c): which claims a request may make is chosen ONLY from the
-  principal's static readable sources/partitions, never from whether hidden conflicting
-  evidence exists; with only CRM readable, a CRM-scoped observation is produced in every
-  hidden world, and no cross-source resolution is claimed;
-* incomplete reads (F03b): a truncated read never supports absence (kind unknown); a
-  complete read of the principal's slice may support source/viewer-scoped absence;
-* minimum envelope (budget): if the budget cannot hold even the generic unknown envelope,
-  a fixed transport-failure envelope is returned, identical across hidden worlds."""
+Every read of a world goes through `World.read_source`, which counts reads, so tests can
+assert that a below-minimum budget or a generic deny is decided before any data access.
+
+Fixture schema is validated on construction (`validate_world`); toy generated metadata
+(visibility / depends_on) is trusted TEST input, not production transitive authorization."""
 import copy
 from dataclasses import dataclass, field
+
+ROW_KEYS_REQUIRED = {"id", "partition"}
+GENERATED_KEYS = {"id", "text", "origin", "visibility", "depends_on"}
 
 
 @dataclass(frozen=True)
@@ -26,61 +24,91 @@ class Policy:
     readable: dict                      # principal -> frozenset of partition names
     partitions: tuple                   # static partition names (public descriptors)
 
-    def can_read(self, principal, partition):
-        return partition in self.readable.get(principal, frozenset())
+    def readable_by(self, principal):
+        return frozenset(self.readable.get(principal, frozenset()))
 
 
 @dataclass
 class Source:
     name: str
     snapshot: str
-    rows: list                          # each row: dict with "id", "partition", ... fields
-    partitions: tuple = ()              # static partition names of this source (public descriptors)
-    current_snapshot: str = ""          # static: newest known snapshot ("" = this one is current)
-    read_complete: bool = True          # pagination completeness of the read (static per read)
-    completeness_contract: bool = False # source certified complete for the world (contract fact)
-    contract_note: str = ""             # static contract/coverage note (e.g. HR hires may be missing)
+    rows: list                          # each row: dict with globally unique "id" and "partition"
+    partitions: tuple = ()              # static partition names of this source
+    current_snapshot: str = ""          # static newest verified snapshot ("" = this one)
+    read_complete: bool = True          # completeness of the read of the principal's slice
+    completeness_contract: bool = False # certified current world coverage (contract fact)
+    contract_note: str = ""             # static coverage note
 
 
 @dataclass
 class World:
     name: str
     sources: dict                       # source name -> Source
-    # unverified generated assertions: {"id","text","origin", "visibility": "public_synthetic"} or
-    # {"id","text","origin","depends_on": [partition, ...]} (authorized only if ALL are readable)
     generated: list = field(default_factory=list)
+    reads: int = 0                      # instrumentation: number of source reads
+
+    def read_source(self, name):
+        self.reads += 1
+        return self.sources[name]
+
+
+def validate_world(world, policy):
+    """Fixture schema check; raises ValueError on any malformed fixture."""
+    ids = set()
+    for name, s in world.sources.items():
+        if name != s.name:
+            raise ValueError(f"source key {name} != name {s.name}")
+        if not s.partitions or any(p not in policy.partitions for p in s.partitions):
+            raise ValueError(f"source {name}: partitions must be non-empty static policy partitions")
+        for r in s.rows:
+            if not ROW_KEYS_REQUIRED <= set(r):
+                raise ValueError(f"source {name}: row lacks id/partition")
+            if r["partition"] not in s.partitions:
+                raise ValueError(f"row {r['id']} in undeclared partition")
+            if r["id"] in ids:
+                raise ValueError(f"duplicate row id {r['id']}")
+            ids.add(r["id"])
+    for g in world.generated:
+        if not {"id", "text", "origin"} <= set(g) or not set(g) <= GENERATED_KEYS:
+            raise ValueError(f"generated item {g.get('id')} has a malformed schema")
+        if ("visibility" in g) == ("depends_on" in g):
+            raise ValueError(f"generated item {g['id']} needs exactly one of visibility/depends_on")
+        if "visibility" in g and g["visibility"] != "public_synthetic":
+            raise ValueError(f"generated item {g['id']}: unknown visibility")
+        if "depends_on" in g and (not g["depends_on"] or any(p not in policy.partitions for p in g["depends_on"])):
+            raise ValueError(f"generated item {g['id']}: depends_on must name static partitions")
+    return True
+
+
+def has_access(policy, principal):
+    """Static: does the principal hold ANY readable partition under this policy version?"""
+    return bool(policy.readable_by(principal))
 
 
 def authorized_view(world, policy, principal):
-    """Rows the principal may read, with static descriptors only. Deep-copied so renderers
-    cannot reach the world object."""
+    """Rows the principal may read, with static descriptors only (deep copies)."""
+    validate_world(world, policy)
     view = {"principal": principal, "policy_version": policy.version, "sources": {}, "generated": []}
-    readable = policy.readable.get(principal, frozenset())
-    for name, src in sorted(world.sources.items()):
-        visible_parts = [p for p in src.partitions if p in readable]
-        hidden_parts = [p for p in src.partitions if p not in readable]
-        rows = [copy.deepcopy(r) for r in src.rows if r["partition"] in readable]
+    readable = policy.readable_by(principal)
+    for name in sorted(world.sources):
+        static = world.sources[name]
+        visible_parts = [p for p in static.partitions if p in readable]
+        hidden_parts = [p for p in static.partitions if p not in readable]
         if not visible_parts:
-            continue                    # no readable partition: the source is not in scope
+            # static fact only: the source is registered but outside this principal's access
+            view["sources"][name] = {"readable": False, "snapshot": None, "rows": [],
+                                     "visible_partitions": [], "unreadable_partitions": hidden_parts}
+            continue
+        src = world.read_source(name)
+        rows = [copy.deepcopy(r) for r in src.rows if r["partition"] in readable]
         view["sources"][name] = {
-            "snapshot": src.snapshot, "current_snapshot": src.current_snapshot or src.snapshot, "rows": sorted(rows, key=lambda r: r["id"]),
-            "read_complete": src.read_complete, "completeness_contract": src.completeness_contract,
-            "contract_note": src.contract_note,
+            "readable": True, "snapshot": src.snapshot, "current_snapshot": src.current_snapshot or src.snapshot,
+            "rows": sorted(rows, key=lambda r: r["id"]), "read_complete": src.read_complete,
+            "completeness_contract": src.completeness_contract, "contract_note": src.contract_note,
             "visible_partitions": visible_parts, "unreadable_partitions": hidden_parts,
         }
-    # Generated assertions carry provenance/closure: a public synthetic note is visible to
-    # everyone; anything else is visible only if every partition it depends on is readable.
-    # An item with neither marker is rejected (fail closed). Toy boundary only; no claim of
-    # production security.
-    gen = []
     for g in world.generated:
-        if g.get("visibility") == "public_synthetic":
-            ok = True
-        elif "depends_on" in g:
-            ok = all(p in readable for p in g["depends_on"])
-        else:
-            raise ValueError(f"generated item {g.get('id')} lacks visibility/depends_on provenance")
+        ok = g.get("visibility") == "public_synthetic" or all(p in readable for p in g.get("depends_on", []))
         if ok:
-            gen.append({k: copy.deepcopy(v) for k, v in g.items() if k in ("id", "text", "origin")})
-    view["generated"] = gen
+            view["generated"].append({k: copy.deepcopy(g[k]) for k in ("id", "text", "origin")})
     return view

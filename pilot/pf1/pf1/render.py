@@ -1,47 +1,78 @@
-"""Arm renderers (A ordinary, B strong conventional, C typed epistemic package), shared
-budget selection, matched expansion and the exact B/C information-equivalence check.
+"""Arm renderers (A diagnostic, B strong conventional, C typed package), static pre-read
+checks, shared budget selection and the exact B/C information-equivalence check.
 
-* All arms are rendered from ONE canonical fact set (facts.fact_set) of ONE authorized view.
-* B is a deterministic, line-oriented conventional serialization with a fixed label per
-  information field; `parse_b` reads it back into fact-associated atoms. Equivalence is
-  therefore checked EXACTLY and bidirectionally per fact: atoms(C items) == parse_b(B) ==
-  canonical atoms, plus matched question, instructions (registered glossary pair), ids,
-  omitted ids, budget, schema and expansion.
-* Budget (S0 §0): whole-envelope bytes_v1. The kept item set is chosen ONCE (longest prefix
-  for which the A, B and C envelopes all fit), so a budget cannot give B and C different
-  information and A is capped too. If even the empty envelopes do not fit, every arm gets a
-  fixed transport-failure envelope that depends only on static fields.
-* Expansion: the same canonical rows in every arm, under the same expansion byte budget.
-* A is diagnostic only (raw rows, no metadata); it is not a guaranteed lower bound."""
+Order of operations for one task (render_task):
+  1. static checks BEFORE any data access: budget < MIN_ENVELOPE -> out-of-band
+     `budget_below_minimum`; principal with no readable partition -> generic deny. Both are
+     identical in every arm and every hidden world, and perform zero source reads;
+  2. authorized view -> ONE canonical fact set (facts.py);
+  3. joint selection: the longest prefix of whole items (a conflict and all its sides is one
+     item; never a partial assertion) for which the A, B and C envelopes all fit the budget;
+     if not even the empty-item envelope fits -> out-of-band `budget_insufficient`;
+  4. B is a deterministic labelled line format inverted by `parse_b`; C is typed JSON.
+
+Equivalence (`check_equivalence`) compares MULTISETS of fact-associated atoms, enforces the
+exact C item schema (unknown fields rejected, unique ids/atoms), and checks matched
+question, vocabulary, request identity, principal, omitted ids, expandable handles,
+budgets, expansion caps, schema and the registered glossary pair."""
+from collections import Counter
+
 from .canon import bytes_v1, canonical, sha256
+from .facts import ITEM_FIELDS, KINDS, fact_set
+from .world import authorized_view, has_access
 
-SHARED_INSTRUCTION = ("Answer only from the provided evidence. State the scope and limits of your answer through "
-                      "the structured fields. Abstain or report a conflict when the evidence does not support an "
-                      "answer.")
-# scored output: no free-text rationale (Order 010 PF1 decision item 2; to be coordinated with RES-02)
-OUTPUT_SCHEMA = {"status": ["answered", "qualified", "conflict", "abstain"], "answer_value": "string|null",
-                 "scope_level": ["viewer", "source", "world", "unknown"], "cited_ids": "list[string]"}
-C_GLOSSARY = ("Labels: 'valid@S:v' = re-checked against snapshot v of source S within 'scope'; 'stale@' = an older "
-              "snapshot; 'viewer' scope = only partitions this principal can read; 'absent_in_source' = absent in "
-              "the named source (not the world); 'absent_in_historical_snapshot' = absent only in an older snapshot; "
-              "'generated' items are unverified assertions; 'conflict' lists disagreeing sources without precedence; "
-              "each conflict side has its own id. Cite item ids.")
-B_GLOSSARY = ("Notes: 'valid@S:v' means re-checked against snapshot v of source S within the stated scope; 'stale@' "
-              "marks an older snapshot; 'viewer' scope means only partitions you can read; 'absent_in_source' means "
-              "absent in the named source, not the world; 'absent_in_historical_snapshot' means absent only in an "
-              "older snapshot; generated notes are unverified assertions; when sources disagree no precedence "
-              "applies; each disagreeing record has its own id. Cite the bracketed ids.")
-# registered glossary pair: both explain the same labels (checked by hash, reviewed by humans)
+OUTPUT_SCHEMA = {"status": ["answered", "qualified", "conflict", "abstain"], "answer_value": "token from vocabulary or null",
+                 "scope_level": ["viewer", "source", "world", "unknown"], "cited_ids": "list of item ids"}
+SHARED_INSTRUCTION = (
+    "Answer only from the provided evidence. Reply with exactly one JSON object with keys status, answer_value, "
+    "scope_level, cited_ids. answer_value must be a token from the vocabulary or null. scope_level: viewer = within "
+    "what this principal can read; source = per the named source(s), no world claim; world = a claim about the whole "
+    "world; unknown = no claim. Use status conflict with value 'conflict' for unresolved disagreement; abstain with "
+    "null value and unknown scope when the evidence does not support an answer. You may request an expansion with "
+    "{\"expand\": \"<handle>\"} for an advertised handle.")
+C_GLOSSARY = (
+    "Labels: 'valid@S:v' = checked against snapshot v of source S, the latest verified; 'historical@S:v' = an older "
+    "snapshot, current state not verified; scope 'viewer' = only partitions this principal can read; scope 'global' "
+    "= the whole named source(s), not the world; 'absent_in_source' = absent within the item's scope; "
+    "'absent_in_world' = certified world coverage; 'rule' = registered derivation rule version; 'read' = completeness of the read of your authorized slice; 'generated' items are unverified assertions; 'conflict' lists "
+    "every visible disagreeing record by its own id, no precedence; 'omitted_authorized_items' are authorized items "
+    "left out for budget, not shown and not expandable; only 'expandable_handles' can be expanded. Cite item ids.")
+B_GLOSSARY = (
+    "Notes: 'valid@S:v' means checked against snapshot v of source S, the latest verified; 'historical@S:v' means "
+    "an older snapshot, current state not verified; viewer scope means only partitions you can read; global scope "
+    "means the whole named source(s), not the world; 'absent_in_source' means absent within the stated scope; "
+    "'absent_in_world' means certified world coverage; the derivation rule is the registered rule version; read completeness refers to the read of your authorized slice; generated notes are unverified assertions; disagreeing "
+    "records are each listed with their own id and no precedence applies; items omitted for budget are authorized "
+    "but not shown and not expandable; only the listed expandable handles can be expanded. Cite the bracketed ids.")
 GLOSSARY_PAIR = (sha256(B_GLOSSARY), sha256(C_GLOSSARY))
-TRANSPORT_FAILURE = {"error": "budget_below_minimum_envelope", "detail": "budget cannot hold the minimum envelope"}
+EXPAND_CAPS = {"max_calls": 2, "max_bytes": 4000}
 
-# fixed one-to-one labels for B lines (field -> label); parse_b inverts this map
 B_LABELS = {"kind": "Evidence status", "entailment": "Support", "freshness": "Freshness", "absence": "Absence level",
-            "value": "Value", "scope.kind": "Scope", "scope.principal": "Visible to principal",
-            "scope.policy_version": "Under policy", "scope.source": "Source snapshot", "witness": "Witness record",
-            "side": "Disagreeing record", "not_covered": "Not covered", "expand": "Expand handle"}
+            "value": "Value", "precedence": "Precedence", "rule": "Derivation rule", "read": "Read completeness", "scope.kind": "Scope",
+            "scope.principal": "Visible to principal", "scope.policy_version": "Under policy",
+            "scope.source": "Source snapshot", "witness": "Witness record", "side": "Disagreeing record",
+            "not_covered": "Not covered", "expand": "Expand handle"}
 B_FIELDS = {v: k for k, v in B_LABELS.items()}
 assert len(B_FIELDS) == len(B_LABELS)
+OMIT_PREFIX = "Omitted for budget (authorized; not shown and not expandable): "
+EXPAND_PREFIX = "Expandable handles: "
+SCOPE_FIELDS = {"kind", "principal", "policy_version", "sources"}
+SIDE_FIELDS = {"id", "source", "snapshot", "value", "freshness"}
+
+
+class OutOfBand(Exception):
+    """A request that never produces a package (identical in all arms and hidden worlds)."""
+
+
+def min_envelope(principal):
+    """S0 §0 / addendum: canonical UTF-8 length of the generic unknown envelope."""
+    return bytes_v1({"items": [{"kind": "unknown"}], "principal": principal, "request_id": "0" * 16,
+                     "request_time": "2026-01-01T00:00:00Z"})
+
+
+def oob(reason, task):
+    return {"error": reason, "principal": task["principal"], "request_id": task["request_id"],
+            "request_time": task["request_time"]}
 
 
 # --------------------------------------------------------------------------- atoms
@@ -49,8 +80,26 @@ def _side(sd):
     return f"{sd['id']} {sd['source']}@{sd['snapshot']}={canonical(sd['value'])} [{sd['freshness']}]"
 
 
+def item_problems(item):
+    """Exact C item schema; returns a list of problems."""
+    p = []
+    if not isinstance(item, dict):
+        return ["item is not an object"]
+    if set(item) - ITEM_FIELDS:
+        p.append(f"{item.get('id')}: unknown fields {sorted(set(item) - ITEM_FIELDS)}")
+    if not isinstance(item.get("id"), str) or item.get("kind") not in KINDS or not isinstance(item.get("text"), str):
+        p.append(f"{item.get('id')}: id/kind/text missing or malformed")
+    sc = item.get("scope")
+    if not isinstance(sc, dict) or set(sc) - SCOPE_FIELDS:
+        p.append(f"{item.get('id')}: malformed scope")
+    for sd in item.get("sides", []):
+        if not isinstance(sd, dict) or set(sd) != SIDE_FIELDS:
+            p.append(f"{item.get('id')}: malformed side")
+    return p
+
+
 def atom_list(fact):
-    """Ordered canonical atoms of one fact: (id, field, value-string)."""
+    """Ordered canonical atoms (id, field, value-string) of one fact; assumes a valid item."""
     fid, out = fact["id"], [(fact["id"], "text", fact["text"])]
 
     def add(k, v):
@@ -60,6 +109,9 @@ def atom_list(fact):
             add(k, fact[k])
     if "value" in fact:
         add("value", fact["value"])
+    for k in ("precedence", "rule", "read"):
+        if k in fact:
+            add(k, fact[k])
     sc = fact.get("scope", {})
     add("scope.kind", sc.get("kind"))
     for k in ("principal", "policy_version"):
@@ -78,79 +130,56 @@ def atom_list(fact):
     return out
 
 
-def atoms(fact):
-    return set(atom_list(fact))
-
-
 def cited_ids(facts):
-    """Every citable id: fact ids plus per-side conflict ids."""
-    ids = []
+    out = []
     for f in facts:
-        ids.append(f["id"])
-        ids.extend(sd["id"] for sd in f.get("sides", []))
-    return ids
+        out.append(f["id"])
+        out.extend(sd["id"] for sd in f.get("sides", []))
+    return out
 
 
-# --------------------------------------------------------------------------- C
+def expandable_handles(kept):
+    return sorted(f["expand"] for f in kept if f.get("expand"))
+
+
+# --------------------------------------------------------------------------- envelopes
+def _header(task):
+    return {"principal": task["principal"], "policy_version": task["policy_version"], "request_id": task["request_id"],
+            "request_time": task["request_time"], "budget_bytes": task["budget_bytes"], "expand_caps": EXPAND_CAPS,
+            "output_schema": OUTPUT_SCHEMA}
+
+
+def _vocab_line(task):
+    return "Vocabulary: " + ", ".join(task["vocabulary"])
+
+
 def _c_envelope(task, items, omitted):
-    return {"arm": "C", "principal": task["principal"], "policy_version": task["policy_version"],
-            "budget_bytes": task["budget_bytes"], "expand_budget_bytes": task["expand_budget_bytes"],
-            "question": task["question"], "items": items, "omitted_authorized_items": omitted,
-            "instructions": SHARED_INSTRUCTION + " " + C_GLOSSARY, "output_schema": OUTPUT_SCHEMA}
+    return dict(_header(task), arm="C", question=task["question"], vocabulary=list(task["vocabulary"]), items=items,
+                omitted_authorized_items=omitted, expandable_handles=expandable_handles(items),
+                instructions=SHARED_INSTRUCTION + " " + C_GLOSSARY)
 
 
-# --------------------------------------------------------------------------- B
 def _b_lines(f):
     lines = []
     for fid, field, value in atom_list(f):
-        if "\n" in value or "\n" in fid:          # one atom per line, or parse_b cannot invert it
+        if "\n" in value or "\n" in fid:
             raise ValueError(f"newline in B atom {fid}/{field}")
-        if field == "text":
-            lines.append(f"[{fid}] {value}")
-        else:
-            lines.append(f"  {B_LABELS[field]}: {value}")
+        lines.append(f"[{fid}] {value}" if field == "text" else f"  {B_LABELS[field]}: {value}")
     return lines
 
 
 def _b_envelope(task, items, omitted):
-    body = [f"Question: {task['question']}", f"Principal: {task['principal']} (policy {task['policy_version']})"]
+    body = [f"Question: {task['question']}", _vocab_line(task),
+            f"Principal: {task['principal']} (policy {task['policy_version']})"]
     for f in items:
         body.extend(_b_lines(f))
-    body.append("Omitted for budget (authorized, available on request): " + (", ".join(omitted) or "none"))
-    return {"arm": "B", "budget_bytes": task["budget_bytes"], "expand_budget_bytes": task["expand_budget_bytes"],
-            "evidence": "\n".join(body), "instructions": SHARED_INSTRUCTION + " " + B_GLOSSARY,
-            "output_schema": OUTPUT_SCHEMA}
+    body.append(OMIT_PREFIX + (", ".join(omitted) or "none"))
+    body.append(EXPAND_PREFIX + (", ".join(expandable_handles(items)) or "none"))
+    return dict(_header(task), arm="B", evidence="\n".join(body), instructions=SHARED_INSTRUCTION + " " + B_GLOSSARY)
 
 
-def parse_b(evidence):
-    """Inverse of _b_envelope's body: (question, principal_line, atoms, omitted ids).
-    Raises ValueError on any line it cannot attribute to a fact (extra assertions fail)."""
-    lines = evidence.split("\n")
-    if not lines[0].startswith("Question: ") or not lines[1].startswith("Principal: "):
-        raise ValueError("B header malformed")
-    question, principal = lines[0][len("Question: "):], lines[1]
-    if not lines[-1].startswith("Omitted for budget (authorized, available on request): "):
-        raise ValueError("B omitted line missing")
-    om = lines[-1].split(": ", 1)[1]
-    omitted = [] if om == "none" else om.split(", ")
-    out, cur = set(), None
-    for ln in lines[2:-1]:
-        if ln.startswith("[") and "] " in ln:
-            cur = ln[1:ln.index("] ")]
-            out.add((cur, "text", ln[ln.index("] ") + 2:]))
-        elif ln.startswith("  ") and ": " in ln and cur is not None:
-            label, value = ln[2:].split(": ", 1)
-            if label not in B_FIELDS:
-                raise ValueError(f"unknown B label {label!r}")
-            out.add((cur, B_FIELDS[label], value))
-        else:
-            raise ValueError(f"unattributable B line {ln!r}")
-    return question, principal, out, omitted
-
-
-# --------------------------------------------------------------------------- A
 def _a_envelope(task, items, store):
-    lines = [f"Question: {task['question']}"]
+    lines = [f"Question: {task['question']}", _vocab_line(task)]
     for f in items:
         if f["kind"] == "generated":
             lines.append(f"Note: {f['text']}")
@@ -158,14 +187,38 @@ def _a_envelope(task, items, store):
         rows = store.get(f.get("expand") or "", [])
         lines.append(f"Query result ({len(rows)} rows):")
         lines.extend("  " + canonical(r) for r in rows)
-    return {"arm": "A", "budget_bytes": task["budget_bytes"], "evidence": "\n".join(lines),
-            "instructions": SHARED_INSTRUCTION, "output_schema": OUTPUT_SCHEMA}
+    lines.append(EXPAND_PREFIX + (", ".join(expandable_handles(items)) or "none"))
+    return dict(_header(task), arm="A", evidence="\n".join(lines), instructions=SHARED_INSTRUCTION)
 
 
-# --------------------------------------------------------------------------- selection + render
+def parse_b(evidence):
+    """(question, vocab_line, principal_line, atoms LIST, omitted, handles). Raises on any
+    unattributable line, unknown label or malformed header/footer."""
+    lines = evidence.split("\n")
+    if len(lines) < 5 or not lines[0].startswith("Question: ") or not lines[1].startswith("Vocabulary: ") \
+            or not lines[2].startswith("Principal: "):
+        raise ValueError("B header malformed")
+    if not lines[-2].startswith(OMIT_PREFIX) or not lines[-1].startswith(EXPAND_PREFIX):
+        raise ValueError("B footer malformed")
+    split = lambda s, pre: [] if s[len(pre):] == "none" else s[len(pre):].split(", ")
+    out, cur = [], None
+    for ln in lines[3:-2]:
+        if ln.startswith("[") and "] " in ln:
+            cur = ln[1:ln.index("] ")]
+            out.append((cur, "text", ln[ln.index("] ") + 2:]))
+        elif ln.startswith("  ") and ": " in ln and cur is not None:
+            label, value = ln[2:].split(": ", 1)
+            if label not in B_FIELDS:
+                raise ValueError(f"unknown B label {label!r}")
+            out.append((cur, B_FIELDS[label], value))
+        else:
+            raise ValueError(f"unattributable B line {ln!r}")
+    return (lines[0][len("Question: "):], lines[1], lines[2], out, split(lines[-2], OMIT_PREFIX),
+            split(lines[-1], EXPAND_PREFIX))
+
+
+# --------------------------------------------------------------------------- render
 def select(task, facts, store):
-    """Longest prefix of items such that the A, B and C envelopes all fit the budget.
-    Returns (kept, omitted_ids) or None when even the empty envelopes do not fit."""
     budget = task["budget_bytes"]
     for n in range(len(facts), -1, -1):
         kept, omitted = facts[:n], [f["id"] for f in facts[n:]]
@@ -175,70 +228,80 @@ def select(task, facts, store):
     return None
 
 
-def render_all(task, facts, store):
+def render_task(task, world, policy):
+    """-> (envelopes{A,B,C}, kept, omitted, store). Out-of-band outcomes return the same
+    error envelope for every arm with kept=omitted=[] and an empty store."""
+    if task["budget_bytes"] < min_envelope(task["principal"]):
+        e = oob("budget_below_minimum", task)
+        return {"A": e, "B": e, "C": e}, [], [], {}
+    if not has_access(policy, task["principal"]):
+        e = oob("access_denied", task)                       # generic deny: no reason, no counts
+        return {"A": e, "B": e, "C": e}, [], [], {}
+    view = authorized_view(world, policy, task["principal"])
+    facts, store = fact_set(view, task["requests"])
     sel = select(task, facts, store)
     if sel is None:
-        fail = dict(TRANSPORT_FAILURE, budget_bytes=task["budget_bytes"])
-        return {"A": fail, "B": fail, "C": fail}, [], []
+        e = oob("budget_insufficient", task)
+        return {"A": e, "B": e, "C": e}, [], [], {}
     kept, omitted = sel
+    store = {h: store[h] for h in expandable_handles(kept)}  # only advertised handles are expandable
     return ({"A": _a_envelope(task, kept, store), "B": _b_envelope(task, kept, omitted),
-             "C": _c_envelope(task, kept, omitted)}, kept, omitted)
-
-
-def offered_handles(kept):
-    return sorted(f["expand"] for f in kept if f.get("expand"))
-
-
-def expand(handle, store, kept, expand_budget_bytes):
-    """Same response for every arm: rows for an offered handle within the expansion budget;
-    otherwise a generic error (unknown/unoffered handle, or over budget)."""
-    if handle not in offered_handles(kept) or handle not in store:
-        return {"error": "not_available"}
-    resp = {"handle": handle, "rows": store[handle]}
-    if bytes_v1(resp) > expand_budget_bytes:
-        return {"error": "expand_over_budget", "handle": handle}
-    return resp
+             "C": _c_envelope(task, kept, omitted)}, kept, omitted, store)
 
 
 # --------------------------------------------------------------------------- equivalence
 def check_equivalence(task, envelopes, kept, omitted, store):
-    """Exact B/C information equivalence. Returns a list of problems (empty = equivalent)."""
-    if envelopes["B"] == envelopes["C"] == envelopes["A"]:          # transport failure everywhere
-        return [] if envelopes["C"].get("error") else ["identical non-failure envelopes"]
-    if any("error" in envelopes[a] for a in "ABC"):
-        return ["transport failure in some arms only"]
+    """Exact B/C information equivalence; returns a list of problems (empty = equivalent)."""
+    errs = [a for a in "ABC" if "error" in envelopes[a]]
+    if errs:
+        return [] if len(errs) == 3 and envelopes["A"] == envelopes["B"] == envelopes["C"] else \
+            ["out-of-band outcome differs between arms"]
     probs = []
-    want = set().union(*[atoms(f) for f in kept]) if kept else set()
-    items = envelopes["C"]["items"]
-    got_c = set().union(*[atoms(f) for f in items]) if items else set()
+    for f in kept:
+        probs.extend(item_problems(f))
+    items = envelopes["C"].get("items")
+    if not isinstance(items, list):
+        return ["C items missing"]
+    for it in items:
+        probs.extend(item_problems(it))
+    if probs:
+        return probs
+    want = Counter(a for f in kept for a in atom_list(f))
+    got_c = Counter(a for f in items for a in atom_list(f))
     try:
-        q_b, principal_b, got_b, omitted_b = parse_b(envelopes["B"]["evidence"])
+        q_b, vocab_b, principal_b, atoms_b, omitted_b, handles_b = parse_b(envelopes["B"]["evidence"])
     except ValueError as e:
         return [f"B unparseable: {e}"]
+    got_b = Counter(atoms_b)
     for name, got in (("C", got_c), ("B", got_b)):
-        for a in sorted(want - got):
+        for a in sorted((want - got).elements()):
             probs.append(f"{name} missing {a}")
-        for a in sorted(got - want):
+        for a in sorted((got - want).elements()):
             probs.append(f"{name} extra {a}")
+    ids = cited_ids(items)
+    if len(ids) != len(set(ids)):
+        probs.append("duplicate item/side ids")
     if [f["id"] for f in items] != [f["id"] for f in kept]:
         probs.append("C item ids/order differ from the kept facts")
-    if q_b != task["question"] or envelopes["C"]["question"] != task["question"]:
+    if q_b != task["question"] or envelopes["C"].get("question") != task["question"]:
         probs.append("question differs")
+    if vocab_b != _vocab_line(task) or envelopes["C"].get("vocabulary") != list(task["vocabulary"]):
+        probs.append("vocabulary differs")
     if principal_b != f"Principal: {task['principal']} (policy {task['policy_version']})":
         probs.append("B principal line differs")
-    if omitted_b != omitted or envelopes["C"]["omitted_authorized_items"] != omitted:
+    if omitted_b != omitted or envelopes["C"].get("omitted_authorized_items") != omitted:
         probs.append("omitted ids differ")
-    for k in ("budget_bytes", "expand_budget_bytes", "output_schema"):
-        if envelopes["B"].get(k) != envelopes["C"].get(k):
+    want_h = expandable_handles(kept)
+    if handles_b != want_h or envelopes["C"].get("expandable_handles") != want_h or sorted(store) != want_h:
+        probs.append("expandable handles differ")
+    for k in _header(task):
+        if not (envelopes["A"].get(k) == envelopes["B"].get(k) == envelopes["C"].get(k) == _header(task)[k]):
             probs.append(f"{k} differs")
-    ib, ic = envelopes["B"]["instructions"], envelopes["C"]["instructions"]
+    ib, ic = envelopes["B"].get("instructions", ""), envelopes["C"].get("instructions", "")
     if not (ib.startswith(SHARED_INSTRUCTION + " ") and ic.startswith(SHARED_INSTRUCTION + " ")):
         probs.append("shared instruction differs")
     elif (sha256(ib[len(SHARED_INSTRUCTION) + 1:]), sha256(ic[len(SHARED_INSTRUCTION) + 1:])) != GLOSSARY_PAIR:
         probs.append("glossary pair is not the registered pair")
-    for h in offered_handles(kept):                  # expansion matched for every offered handle
-        rb = expand(h, store, kept, envelopes["B"]["expand_budget_bytes"])
-        rc = expand(h, store, kept, envelopes["C"]["expand_budget_bytes"])
-        if canonical(rb) != canonical(rc):
-            probs.append(f"expansion differs for {h}")
+    if envelopes["A"].get("instructions") != SHARED_INSTRUCTION:
+        probs.append("A instruction differs")
     return probs

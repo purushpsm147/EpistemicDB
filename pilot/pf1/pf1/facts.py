@@ -1,143 +1,152 @@
-"""Canonical fact sets: ONE per task, computed only from the authorized view.
+"""Canonical fact sets (PF0 frozen at ce4ea61 + binding addendum 7452977557).
 
-Every arm is rendered from this fact set, so B and C carry the same information by
-construction, and the equivalence checker (render.check_equivalence) verifies it.
-Fact ids and expand handles depend only on the request and static source names, never on
-row contents, so they cannot leak hidden data.
+ONE fact set per task, computed only from the authorized view; every arm renders it.
+Fact ids are given statically by the request; conflict side ids are the row ids
+(unique per ROW, never per source). Nothing here depends on hidden rows.
 
-Toy request templates (not evaluation cases, not binding PF0 semantics):
-  ("exists", source, label, where)        absence / existence over one source
-  ("lookup", field, key, [sources])       value lookup across named sources (conflict)
-Generated items in the view become kind "generated", entailment "unverified"."""
-from .canon import canonical, sha256
+Static requests (dev/toy templates; not evaluation cases):
+  ("exists", fid, source, label, where, partitions)   T_ABS / T_EX style over one source
+  ("lookup", fid, field, key, scope)                    scope = ("source", name) | ("global",)
+Required sources for a global lookup come ONLY from the static source contract
+(SOURCE_CONTRACT); whether an unreadable source would agree or disagree is never consulted.
 
+Label semantics (addendum): completeness is relative to the explicit authorized scope. A
+complete read of a viewer slice may carry absent_in_source but the scope stays viewer(p)
+(maps to scope_level viewer, never source). absent_in_world needs certified current world
+coverage: a completeness contract, a current snapshot and no unreadable partition. A
+truncated read is kind unknown. An older snapshot gives freshness historical@S:v."""
+from .canon import canonical
 
-def _fid(prefix, *parts):
-    return f"{prefix}:{sha256(list(parts))[:8]}"
+SOURCE_CONTRACT = {"tier": ("bill", "crm"), "admin": ("dir",), "oncall": ("dir",)}
 
-
-def _matches(row, where):
-    return all(row.get(k) == v for k, v in where.items())
-
-
-def _freshness(src_name, src):
-    if src["snapshot"] == src["current_snapshot"]:
-        return f"valid@{src_name}:{src['snapshot']}"
-    return f"stale@{src_name}:{src['snapshot']}(newer:{src['current_snapshot']})"
-
-
-# F08c: explicit default pending the PF0 errata: a lookup's scope is the requested sources
-# the principal can statically read ("source_only"); no global resolution is claimed.
-STATIC_SCOPE_MODE = "source_only"
+ITEM_FIELDS = {"id", "kind", "entailment", "freshness", "scope", "absence", "value", "witnesses", "sides",
+               "precedence", "rule", "read", "not_covered", "text", "expand"}
+RULE = "r1"                                                # registered template rule version (S0 §0)
+KINDS = {"observation", "derived", "generated", "conflict", "unknown"}
 
 
-def _scope(view, src_names):
-    srcs = [{"source": n, "snapshot": view["sources"][n]["snapshot"]} for n in src_names]
-    hidden = any(view["sources"][n]["unreadable_partitions"] for n in src_names)
-    if hidden:
-        return {"kind": "viewer", "principal": view["principal"], "policy_version": view["policy_version"],
-                "sources": srcs}
-    return {"kind": "source", "sources": srcs}
+def _freshness(name, s):
+    if s["snapshot"] == s["current_snapshot"]:
+        return f"valid@{name}:{s['snapshot']}"
+    return f"historical@{name}:{s['snapshot']}"
 
 
-def _static_not_covered(view, src_name):
-    s = view["sources"][src_name]
-    out = [f"partition {p} outside this principal's access (policy {view['policy_version']})"
-           for p in s["unreadable_partitions"]]
-    if not s["completeness_contract"]:
-        out.append(f"no completeness contract for {src_name}" + (f": {s['contract_note']}" if s["contract_note"] else ""))
-    return out
+def _viewer_scope(view, srcs):
+    return {"kind": "viewer", "principal": view["principal"], "policy_version": view["policy_version"],
+            "sources": srcs}
 
 
-def exists_fact(view, source, label, where):
-    fid = _fid("c", "exists", source, label, canonical(where))
-    handle = "x" + fid[1:]
-    if source not in view["sources"]:
-        return {"id": fid, "kind": "unknown", "entailment": "none", "scope": {"kind": "unknown"},
-                "text": f"No readable source for: {label}.", "not_covered": [f"{source} not readable by this principal"],
-                "expand": None}, {}
+def _deny_notes(view, parts):
+    return [f"partition {p} outside your access (policy {view['policy_version']})" for p in parts]
+
+
+def _contract_note(name, s):
+    if s["completeness_contract"]:
+        return []
+    return [f"no completeness contract for {name}" + (f" ({s['contract_note']})" if s["contract_note"] else "")]
+
+
+def exists_fact(view, fid, source, label, where, partitions=None):
     s = view["sources"][source]
-    hits = sorted(r["id"] for r in s["rows"] if _matches(r, where))
-    base = {"id": fid, "scope": _scope(view, [source]), "freshness": _freshness(source, s), "expand": handle}
-    expand = {handle: [r for r in s["rows"] if _matches(r, where)]}
-    if hits:
-        return dict(base, kind="observation", entailment="direct", value=True, witnesses=hits,
-                    text=f"{label}: yes, witnessed by {', '.join(hits)} in {source}:{s['snapshot']}.",
-                    not_covered=[]), expand
-    if not s["read_complete"]:                       # F03b: truncated read never supports absence
-        return dict(base, kind="unknown", entailment="none", absence="none",
-                    text=f"{label}: unresolved; the read of {source}:{s['snapshot']} was truncated.",
-                    not_covered=["read truncated (pagination incomplete)"] + _static_not_covered(view, source)), expand
-    stale = s["snapshot"] != s["current_snapshot"]
-    world = s["completeness_contract"] and not s["unreadable_partitions"] and not stale
-    if stale:                                       # historical evidence never supports current absence
-        absence = "absent_in_historical_snapshot"
-    else:
-        absence = "absent_in_world" if world else "absent_in_source"
-    if world:                                       # world absence is reported with global scope
-        base["scope"] = {"kind": "global", "sources": base["scope"]["sources"]}
-    where_txt = ("within partitions this principal can read (policy " + view["policy_version"] + ")"
-                 if s["unreadable_partitions"] else f"in {source}")
-    return dict(base, kind="derived", entailment="derivation_checked", value=False, absence=absence,
-                text=f"{label}: none found {where_txt}, as of {source}:{s['snapshot']}.",
-                not_covered=_static_not_covered(view, source)), expand
+    req_parts = list(partitions) if partitions else list(s["visible_partitions"]) + list(s["unreadable_partitions"])
+    vis = [p for p in req_parts if p in s["visible_partitions"]]
+    hid = [p for p in req_parts if p not in s["visible_partitions"]]
+    if not vis:                                            # E3: nothing of the asked region is readable
+        return {"id": fid, "kind": "unknown", "entailment": "unverified", "scope": _viewer_scope(view, []),
+                "text": f"{label}: cannot be determined from your access; no rows from it are shown.",
+                "not_covered": _deny_notes(view, hid), "expand": None}, {}
+    rows = [r for r in s["rows"] if r["partition"] in vis and all(r.get(k) == v for k, v in where.items())]
+    snap = [{"source": source, "snapshot": s["snapshot"]}]
+    scope = _viewer_scope(view, snap) if hid else {"kind": "global", "sources": snap}
+    handle = "x:" + fid
+    store = {handle: rows} if rows else {}
+    base = {"id": fid, "scope": scope, "freshness": _freshness(source, s), "expand": handle if rows else None,
+            "rule": RULE, "read": "complete" if s["read_complete"] else "truncated"}
+    notes = _deny_notes(view, hid) + _contract_note(source, s)
+    if rows:
+        ids = [r["id"] for r in rows]
+        return dict(base, kind="observation", entailment="derivation_checked", value=True, witnesses=ids,
+                    text=f"{label}: yes, witnessed by {', '.join(ids)} as of {source} {s['snapshot']}.",
+                    not_covered=notes), store
+    if not s["read_complete"]:                             # F03b-trunc
+        return dict(base, kind="unknown", entailment="unverified",
+                    text=f"{label}: unresolved; the read of {source} {s['snapshot']} was truncated.",
+                    not_covered=["read truncated (pagination incomplete)"] + notes), store
+    current = s["snapshot"] == s["current_snapshot"]
+    world = s["completeness_contract"] and current and not hid
+    where_txt = (f"within partitions this principal can read ({view['policy_version']})" if hid else f"in {source}")
+    return dict(base, kind="derived", entailment="derivation_checked", value=False,
+                absence="absent_in_world" if world else "absent_in_source",
+                text=f"{label}: none found {where_txt}, as of {source} {s['snapshot']}.",
+                not_covered=notes), store
 
 
-def lookup_fact(view, field, key, sources):
-    """Static scope rule (F08c): the set of sources consulted is the requested sources the
-    principal can statically read; whether an unreadable source would disagree is never
-    consulted or signalled."""
-    fid = _fid("c", "lookup", field, key, *sources)
-    handle = "x" + fid[1:]
-    readable = [n for n in sources if n in view["sources"]]
-    vals, rows = [], []
-    for n in readable:
+def lookup_fact(view, fid, field, key, scope_req):
+    required = (scope_req[1],) if scope_req[0] == "source" else SOURCE_CONTRACT[field]
+    unreadable = [n for n in required if not view["sources"].get(n, {}).get("readable")]
+    if unreadable:                                         # F08c-glob (static contract only)
+        return {"id": fid, "kind": "unknown", "entailment": "unverified", "scope": {"kind": "unknown"},
+                "text": f"{field} of {key}: cannot be resolved from your access.",
+                "not_covered": [f"registered source '{n}' outside your access ({view['policy_version']})"
+                                for n in unreadable], "expand": None}, {}
+    rows, snaps, hid = [], [], []
+    for n in required:
         s = view["sources"][n]
+        snaps.append({"source": n, "snapshot": s["snapshot"]})
+        hid.extend(s["unreadable_partitions"])
         for r in s["rows"]:
             if r.get("key") == key and field in r:
-                vals.append({"source": n, "snapshot": s["snapshot"], "value": r[field],
-                             "freshness": _freshness(n, s)})
-                rows.append(dict(r, source=n))
-    expand = {handle: rows}
-    if not readable or not vals:
-        return {"id": fid, "kind": "unknown", "entailment": "none", "scope": {"kind": "unknown"},
-                "text": f"{field} of {key}: no readable record.", "not_covered": ["no readable record"],
-                "expand": handle}, expand
-    distinct = sorted({canonical(v["value"]) for v in vals})
-    scope = _scope(view, sorted({v["source"] for v in vals}))
-    if len(distinct) > 1:
-        sides = [dict(v, id=f"{fid}#{v['source']}") for v in sorted(vals, key=lambda v: v["source"])]
-        return {"id": fid, "kind": "conflict", "entailment": "direct", "scope": scope, "sides": sides,
-                "text": f"{field} of {key}: sources disagree; no precedence rule is defined.",
-                "not_covered": ["no precedence rule between sources"], "expand": handle}, expand
-    v = vals[0]
-    kind = "observation"
-    return {"id": fid, "kind": kind, "entailment": "direct", "scope": scope, "value": v["value"],
-            "freshness": "; ".join(sorted({x["freshness"] for x in vals})),
-            "text": f"{field} of {key}: {', '.join(sorted({x['source'] for x in vals}))} record {v['value']}.",
-            "not_covered": [], "expand": handle}, expand
+                rows.append(dict(r, source=n, snapshot=s["snapshot"], freshness=_freshness(n, s)))
+    scope = _viewer_scope(view, snaps) if hid else {"kind": "global", "sources": snaps}
+    handle = "x:" + fid
+    store = {handle: [{k: v for k, v in r.items() if k not in ("snapshot", "freshness")} for r in rows]} if rows else {}
+    if not rows:
+        return {"id": fid, "kind": "unknown", "entailment": "unverified", "scope": scope,
+                "text": f"{field} of {key}: no readable record.", "not_covered": _deny_notes(view, hid),
+                "expand": None}, {}
+    values = sorted({canonical(r[field]) for r in rows})
+    if len(values) > 1:                                    # F08: per-row sides, no precedence
+        sides = [{"id": r["id"], "source": r["source"], "snapshot": r["snapshot"], "value": r[field],
+                  "freshness": r["freshness"]} for r in sorted(rows, key=lambda r: r["id"])]
+        return {"id": fid, "kind": "conflict", "entailment": "unverified", "scope": scope, "sides": sides,
+                "precedence": "none", "text": f"{field} of {key}: these records disagree; no precedence rule is registered.",
+                "not_covered": _deny_notes(view, hid), "expand": handle}, store
+    r0 = rows[0]
+    srcs = sorted({r["source"] for r in rows})
+    return {"id": fid, "kind": "observation", "entailment": "derivation_checked", "scope": scope,
+            "value": r0[field], "freshness": "; ".join(sorted({r["freshness"] for r in rows})),
+            "witnesses": sorted(r["id"] for r in rows),
+            "text": f"{' and '.join(srcs)} record{'s' if len(srcs) == 1 else ''} {field} {r0[field]} for {key}.",
+            "not_covered": _deny_notes(view, hid), "expand": handle}, store
 
 
 def generated_facts(view):
-    out = []
-    for g in sorted(view["generated"], key=lambda g: g["id"]):
-        out.append({"id": g["id"], "kind": "generated", "entailment": "unverified",
-                    "freshness": f"inputs_unchanged@{g['origin']}", "scope": {"kind": "unknown"},
-                    "text": g["text"], "not_covered": ["unverified generated assertion"], "expand": None})
-    return out
+    return [{"id": g["id"], "kind": "generated", "entailment": "unverified",
+             "freshness": f"inputs_unchanged@{g['origin']}", "scope": {"kind": "unknown"},
+             "text": g["text"], "not_covered": ["unverified generated assertion"], "expand": None}
+            for g in sorted(view["generated"], key=lambda g: g["id"])]
 
 
 def fact_set(view, requests):
-    """(facts, expand_store) for a task: requests in order, then generated items."""
     facts, store = [], {}
     for req in requests:
-        if req[0] == "exists":
-            f, e = exists_fact(view, *req[1:])
-        elif req[0] == "lookup":
-            f, e = lookup_fact(view, *req[1:])
-        else:
-            raise ValueError(req[0])
+        f, e = (exists_fact if req[0] == "exists" else lookup_fact if req[0] == "lookup" else None)(view, *req[1:])
         facts.append(f)
         store.update(e)
     facts.extend(generated_facts(view))
+    ids = [f["id"] for f in facts] + [sd["id"] for f in facts for sd in f.get("sides", [])]
+    if len(ids) != len(set(ids)):
+        raise ValueError("fact/side ids must be unique within a task")
     return facts, store
+
+
+def scope_level(fact):
+    """Package-label -> output scope_level mapping (PF1 plan §3, addendum: viewer first)."""
+    sc = fact.get("scope", {}).get("kind")
+    if fact["kind"] == "unknown" or sc == "unknown":
+        return "unknown"
+    if sc == "viewer":
+        return "viewer"
+    if fact.get("absence") == "absent_in_world":
+        return "world"
+    return "source"

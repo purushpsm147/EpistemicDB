@@ -245,7 +245,11 @@ Otherwise the item remains `generated`. The step from a natural-language stateme
    - Never return hidden ids, counts, status, denial reasons, or hit/miss or validation-path diagnostics.
    - An unauthorized request gets a **generic, indistinguishable** response (deny or `unknown`, as the contract specifies), identical whether or not hidden data exists.
    - A gap or unknown notice may name only static policy descriptors the principal is permitted to know.
-   - If required competing evidence cannot be shown (unauthorized, or over budget), the output is a safe qualified `unknown`, never a misleading partial claim (AM12).
+   - **Which evidence is "required" is decided only from the authorized static request scope and the static source contract, never from whether hidden data exists (Order 010 erratum 1).**
+     - The static source contract lists the sources registered as authoritative for a fact (e.g. `tier(A)`: CRM and billing).
+     - A **source-scoped request** ("what does CRM record?") may receive a source-scoped observation, whatever other sources contain.
+     - A **global-resolution request** ("what is A's tier?") receives `unknown` whenever any registered authoritative source lies outside the principal's static access. This holds identically whether or not that source agrees or conflicts.
+     - If the authorized required evidence does not fit the budget, the output is a qualified `unknown`, never a misleading partial claim (AM12). This decision depends only on visible data.
 5. **Cache partitioning (AM3).** Reuse entries are partitioned by principal by default. They are shared only across principals with *proven* identical effective visibility and policy context.
 6. **Residual channels.** There is **no** claim of full timing or resource noninterference. Tests cover observable payload, status, counts, ordering, cache path and timing where feasible. Remaining channels are documented, not denied.
 7. **Enforcement.** Row-level security alone is insufficient.
@@ -254,6 +258,13 @@ Otherwise the item remains `generated`. The step from a natural-language stateme
    - Direct database access that bypasses the gateway is out of contract.
 8. **Authorization point.** The decision is taken inside the serve transaction, against the policy version read in that transaction, immediately before the package is released. **Revocation after disclosure cannot be undone and is not promised.**
 9. **Read-only advice (AM5).** PF0–PF2 claims are advice `valid@σ` (a named snapshot), not action authorizations (C12).
+10. **Minimum envelope (Order 010 erratum 3).** A budget is checked against a fixed constant `MIN_ENVELOPE`: the size of the generic `unknown` envelope, computed from static fields only (S0 §0).
+    - If the budget is below `MIN_ENVELOPE`, the request fails **out-of-band**, before any data access, with the constant transport error `budget_below_minimum`.
+    - This failure depends only on the budget and the constant. It is never a data-bearing response, and it is identical in every hidden world.
+11. **World-level absence requires certified current world coverage.** It needs all of the following; empty rows alone are never enough:
+    - a valid K-world contract for the region;
+    - static access by the principal to every partition the contract covers;
+    - a snapshot that is current within the contract's validity.
 
 ---
 

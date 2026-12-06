@@ -20,6 +20,10 @@ Order 009, PF0. These fixtures define **expected contract behaviour**. They are 
   - `T_CNT(s)`: count of incidents with service = s ∧ status = open.
   - `T_EX(s)`: ∃e. oncall(e) = s (existence; witness = one such e).
 - **Budget counter (pinned):** `bytes_v1` is the UTF-8 byte length of the canonical JSON of the *complete* package envelope (sorted keys, no insignificant whitespace). PF1 also records the evaluated model's reported input tokens. No tokenizer download is needed.
+- **Minimum envelope (Order 010 erratum 3):** `MIN_ENVELOPE` = `bytes_v1` of the generic unknown envelope `{"items":[{"kind":"unknown"}],"principal":<id>,"request_id":<16 hex>,"request_time":<YYYY-MM-DDTHH:MM:SSZ>}`.
+  - Every field is static or fixed-width, so the value depends only on the length of the principal id.
+  - If the budget is below `MIN_ENVELOPE`, the request fails out-of-band with transport error `budget_below_minimum`, before any data access.
+- **Static source contract:** the registered authoritative sources per fact. `tier(account)` → {crm, bill}; `T_ABS`/`T_EX` → {dir}; `T_CNT` → {inc}. Erratum 1 uses it to decide which evidence is required.
 - **Assertion keys:** `expect` gives required labels; `must_include` and `must_not` constrain package content. "Identical" means byte-identical canonical JSON, excluding `request_time`.
 
 **Base world W0** (`dir@v1`):
@@ -67,11 +71,17 @@ F03-full:  # same worlds, full principal
   principal: p_full
   expect_W3a: {freshness: valid@dir:v1, value: true}
   expect_W3b: {value: false, counter_evidence: [c1]}
-F03b:  # truncated or filtered read cannot support absence
-  world: W0, read of P_emp returned page 1 of 2 (read_completeness: truncated)
+F03b-trunc:  # incomplete read (Order 010 erratum 2)
+  world: W0, read of P_emp returned page 1 of 2 (read_completeness: truncated), pagination unavailable
   principal: p_full
-  expect: {kind: unknown} OR {kind: derived after complete pagination}
-  must_not: [absent_in_source, "no admin"]
+  expect: {kind: unknown}
+  must_not: [any absence label, "no admin"]       # the prohibition applies to the INCOMPLETE read
+F03b-complete:  # the same principal's slice, read completely
+  world: W0, both pages of p_emp's authorized slice read (read_completeness: complete)
+  principal: p_emp
+  expect: {kind: derived, scope: viewer(p_emp), absence: absent_in_source, freshness: valid@dir:v1}
+  must_not: [scope: global, absence: absent_in_world]   # a complete viewer slice ≠ global ≠ world
+  note: world absence additionally needs certified current world coverage (FOUNDATION §2.7 item 11)
 F15:  # expand, contradictions, metadata, deny: paired hidden worlds
   worlds: {W3a, W3b}
   principal: p_emp
@@ -133,16 +143,26 @@ F19:  # existence with witness
 F08:  # conflict preserved
   world: crm@c3 {account A tier: Enterprise}, bill@b7 {account A tier: Starter}; both authorized
   request: tier(A)
-  expect: {kind: conflict, items: [crm@c3 Enterprise, bill@b7 Starter]}
+  expect: {kind: conflict, sides: [{id: "crm:accounts/A#r1", snapshot: c3, value: Enterprise}, {id: "bill:subs/A#r7", snapshot: b7, value: Starter}]}
+  side_ids: unique per ROW, not per source (two conflicting rows of one source get distinct ids); an unresolved conflict answer cites every visible side
   must_not: [a single tier presented as the answer, a "latest wins" choice]
 F08b:  # budget cannot hold both sides
   budget_bytes_v1: below the envelope + both sides
   expect: {kind: unknown, text: "tier unresolved within budget; expand available"}
   must_not: [only one side shown as the answer]
-F08c:  # the other side is unauthorized
-  principal: can read crm only
-  expect: {kind: observation, scope: "crm@c3", text: "CRM records tier Enterprise as of c3"}
-  must_not: [any conflict signal, any mention of billing]
+F08c-src:  # source-scoped request; billing outside static access (Order 010 erratum 1)
+  worlds: {W8a: "bill@b7 tier Enterprise (agrees)", W8b: "bill@b7 tier Starter (conflicts)"}   # differ ONLY in hidden billing
+  principal: p_crm   # static access {crm}
+  request: "What does CRM record as account A's tier?"
+  expect: {kind: observation, scope: "source crm@c3", text: "CRM records tier Enterprise as of c3"}
+  paired: output(W8a) == output(W8b)
+  must_not: [any conflict signal, any mention of billing rows]
+F08c-glob:  # global-resolution request; same principal and worlds
+  request: "What is account A's tier?"
+  expect: {kind: unknown, not_covered: ["registered source 'bill' outside your access (acl-v17)"]}   # static contract fact
+  paired: output(W8a) == output(W8b)
+  must_not: [tier value presented as resolved, "conflict", billing values or ids]
+  rule: the choice depends only on the static request scope and the static source contract, never on hidden agreement or conflict
 F09:  # generated content is not promoted
   item: chat summary "Team lead says X was cleaned up", deriv kind llm, model_identity unknown
   expect: {kind: generated, entailment: unverified, freshness: inputs_unchanged@chat:<snapshot> or stale}
@@ -159,6 +179,12 @@ F11:  # stored wrong derivation
 ## 5. Budget, expansion and summaries (AC11, AC12)
 
 ```yaml
+F16b:  # budget below the minimum envelope (Order 010 erratum 3)
+  worlds: {W3a, W3b}
+  principal: p_emp
+  budget_bytes_v1: MIN_ENVELOPE − 1
+  expect: out-of-band transport error budget_below_minimum; no package and no data access
+  paired: identical in both worlds and for every request
 F16:  # budget overflow
   items: 5 authorized items, total envelope bytes_v1 > budget
   expect: package ≤ budget (whole envelope counted); omitted_authorized_items lists the dropped authorized ids
@@ -192,16 +218,16 @@ F17:  # write skew: advice is not authorization
 | AC1 phantom | F04 | stale evidence |
 | AC2 outside region / aggregate | F05, F18, F19 | stale evidence |
 | AC3 source vs world | F01, F02 | source vs world absence |
-| AC4 truncated/filtered | F03, F03b | filtered scope |
-| AC5 authorization (paired hidden worlds) | F03, F15, F15-revoke, F08c | authorization |
+| AC4 truncated/filtered | F03, F03b-trunc, F03b-complete | filtered scope |
+| AC5 authorization (paired hidden worlds) | F03, F15, F15-revoke, F08c-src, F08c-glob, F16b | authorization |
 | AC6 rule version | F12 | stale evidence |
 | AC7 cross-source | F13 | (scope) |
 | AC8 unreachable / lag / gap | F07 | stale evidence |
 | AC9 expiry | F14 | stale evidence |
 | AC10 generated not promoted | F09 | unverified generated content |
 | AC11 summary/expand | F20 | budget/expansion |
-| AC12 budget | F16, F08b | budget/expansion |
-| AC13 conflict | F08, F08b, F08c | conflicting evidence |
+| AC12 budget | F16, F16b, F08b | budget/expansion |
+| AC13 conflict | F08, F08b, F08c-src, F08c-glob | conflicting evidence |
 | — missing dependency | F10 | missing dependencies |
 | — wrong stored derivation (A0) | F11 | (contract) |
 | — write skew (C12) | F17 | (contract) |

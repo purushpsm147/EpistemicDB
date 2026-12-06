@@ -48,3 +48,4 @@ Access date: 2026-12-04. Network: the existing personal "EpistemicDB" environmen
 - No new literature was read, and no SMT checks were added (Order 009). Proof files are unchanged.
 - The PostgreSQL transaction-isolation documentation (repeatable-read snapshot vs serializable anomaly prevention with retries) was checked by the Director in the Order 008 review, not by RES-02. It is cited as director-verified.
 - PF1 route prices come from Anthropic's model table as cached in the Claude API skill on 2026-11-03: claude-opus-5-5 $4/$20, claude-haiku-5-5 $0.10/$0.50 per MTok. They must be re-verified at approval. They are planning inputs, not evidence.
+- **Superseded (Order 010):** the PF1 plan no longer proposes prices or a paid route. The route section relies on ENG-01's route note (#13 comment 7440685978) and the owner's AWS addendum (#1 comment 7442105279).

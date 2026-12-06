@@ -39,7 +39,7 @@ The agent decides what to do with that; the store does not plan. Model-generated
 | [FOUNDATION.md](FOUNDATION.md) | Operational definition and **Order 009 boundary**; kinds and axes; formal core (three completeness notions, scope/dependency edges, derivation identity, Theorem 1 with A0–A6, validator classes, 12 counterexamples incl. C12 write skew); provenance and negation; nondeterminism and input preservation; **§2.7 scope/authorization/disclosure contract**; information theory; corrected cost accounting; DR-01 |
 | [FORMAL_CORE_PART2.md](FORMAL_CORE_PART2.md) | Validator soundness with the **token obligations** (PF2 requirements); witness/materiality as value proofs; source capabilities; claim graphs and consistent cuts; authorization closure (value-computability, not full noninterference); validator ordering |
 | [S0_FIXTURES.md](S0_FIXTURES.md) | **PF0:** hand-checkable fixtures freezing AC1–AC13 and the Order 009 categories, incl. paired hidden-world authorization tests |
-| [PF1_PILOT_PLAN.md](PF1_PILOT_PLAN.md) | **PF1 plan only:** 50 paired tasks, arms A/B/C with matched information, deterministic scoring, predeclared criteria, 3 example packages, model routes and caps |
+| [PF1_PILOT_PLAN.md](PF1_PILOT_PLAN.md) | **PF1 plan only:** 50 paired tasks, arms A/B/C with matched information, four-field schema, frozen oracle tuples, deterministic per-repeat classification and joint aggregation, integer criteria, staged S0/S1/S2, 3 example packages, route per ENG-01 note (no approval requested) |
 | [MVP_SLICE.md](MVP_SLICE.md) | Schema and invariants I1–I9, labels and transitions, operations, corrected LLM package example, **milestones PF0–PF4** (replacing S1/S2), acceptance and baselines, PF2 task list and caps, triggers |
 | [REVIEW_GEMINI_VERIFICATION.md](REVIEW_GEMINI_VERIFICATION.md) | Verification of the owner-supplied Gemini review (AM1–AM16; decided in Order 008) |
 | [REVIEW_PROMPT.md](REVIEW_PROMPT.md) | Problem statement for an independent reviewer (historical) |
@@ -67,6 +67,10 @@ The agent decides what to do with that; the store does not plan. Model-generated
 | Correction 3: frozen AC1–AC13 with paired hidden-world tests, rule version, wrong derivation, missing scope, generated not promoted, budget with pinned counter, cross-source labels, no dropped inaccessible ids, contractor example | Blocking | S0 §0–§7; MVP §4 |
 | AM6, AM8, AM10, AM13, advanced AM12/AM14/AM15/AM16 | Follow-ups | MVP §9 |
 | Order 009: boundary; PF0–PF4 replacing S1/S2; PF1 plan with routes and caps | Required | FOUNDATION §1, §5; MVP §5; PF1_PILOT_PLAN |
+| **Order 010 erratum 1:** required evidence from static request scope + static source contract only; source-scoped observation vs global `unknown`, identical in paired hidden worlds | PF0 freeze condition | FOUNDATION §2.7(4); S0 §0 (static source contract), F08c-src, F08c-glob |
+| **Order 010 erratum 2:** complete viewer slice ≠ truncated read; world absence needs certified current world coverage | PF0 freeze condition | FOUNDATION §2.7(11); S0 F03b-trunc, F03b-complete |
+| **Order 010 erratum 3:** `MIN_ENVELOPE` out-of-band failure, independent of hidden data | PF0 freeze condition | FOUNDATION §2.7(10); S0 §0, F16b |
+| **Order 010 PF1 fixes + coordination 1–7:** four-field schema without rationale; categorical scope + `@current`/`@historical` encoding; frozen tuple format with citation semantics; UNSAFE regardless of status; INVALID set; joint per-repeat aggregation (PF = any_unsafe ∨ any_invalid), denominators N=50 and N_ans=20, floor 14, margin max(3, ⌈F_B/2⌉); staged S0/S1/S2 rules; per-row side ids; expansion caps per repeat; B/C examples carry facts both ways; A diagnostic; route per ENG-01 note and AWS addendum, prior $60 proposal withdrawn | PF1 plan fixes | PF1_PILOT_PLAN §1–§8; S0 F08 |
 
 ## Decision in one line
 

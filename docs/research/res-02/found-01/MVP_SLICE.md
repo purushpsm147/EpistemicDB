@@ -114,7 +114,8 @@ The previous example presented "no employee in X has admin" as a source-wide cla
 Notes:
 - `request_time` is the request time, not a freshness claim. Each source carries its own snapshot (AM8).
 - The `not_covered` entries name only static policy facts (a policy version) and contract facts. They are identical whether or not hidden rows exist.
-- Budget is counted over the complete serialized package with a pinned counter (`S0_FIXTURES.md` §0).
+- Budget is counted over the complete serialized package with a pinned counter (`S0_FIXTURES.md` §0). A budget below `MIN_ENVELOPE` fails out-of-band (FOUNDATION §2.7 item 10).
+- Which competing evidence is required is decided from the static request scope and source contract only (FOUNDATION §2.7 item 4).
 
 ## 5. Product-foundation milestones (replacing S1/S2; Order 009)
 

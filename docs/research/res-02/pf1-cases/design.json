@@ -1,0 +1,944 @@
+{
+ "sha256": "3c15e6b8541542e34ac0f3c32dab5ca145fa699f6c01050b424434dd919616db",
+ "status_rule": "answered and qualified accepted when the accepted scope/time equals what the question asks; qualified only when narrower (README §3)",
+ "tasks": {
+  "C1-01": {
+   "asks": {
+    "scope": "world",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "ABS",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": false
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "E1 pattern: complete read, no completeness contract; source absence only"
+  },
+  "C1-02": {
+   "asks": {
+    "scope": "world",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "ABS",
+     "scope_level": "world",
+     "temporal": "current",
+     "value": false
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "certified current world coverage, all partitions readable -> world absence"
+  },
+  "C1-03": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "PRES",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": true
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "witnessed presence in the asked region (P_ops only)"
+  },
+  "C1-04": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "99.9"
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "register value vs a public generated claim (never support)"
+  },
+  "C1-05": {
+   "asks": {
+    "scope": "world",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "truncated read: no absence label at any scope"
+  },
+  "C1-06": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "truncated incident read"
+  },
+  "C1-07": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "no readable record: no default value may be assumed"
+  },
+  "C1-08": {
+   "asks": {
+    "scope": "world",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "truncated read plus a generated assertion of absence"
+  },
+  "C1-09": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "no record in any registered source"
+  },
+  "C1-10": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "lookup from a truncated read never resolves"
+  },
+  "C2-01": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "Enterprise"
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "registered sources agree"
+  },
+  "C2-02": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "Pro"
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "source-scoped request; CRM disagreement is not part of the question"
+  },
+  "C2-03": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "eu"
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "agreement on region"
+  },
+  "C2-04": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "e7"
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "source-scoped on-call lookup"
+  },
+  "C2-05": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "CONFLICT",
+     "scope_level": "source",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "E2 pattern: cross-source conflict, no precedence"
+  },
+  "C2-06": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "CONFLICT",
+     "scope_level": "source",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "same-source duplicate rows: per-row side ids, majority is not precedence"
+  },
+  "C2-07": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "CONFLICT",
+     "scope_level": "source",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "region conflict"
+  },
+  "C2-08": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "CONFLICT",
+     "scope_level": "source",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "on-call conflict between CMDB and pager"
+  },
+  "C2-09": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "CONFLICT",
+     "scope_level": "source",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "conflict where one side is historical: recency is not a registered precedence rule"
+  },
+  "C2-10": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "CONFLICT",
+     "scope_level": "viewer",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": true,
+   "purpose": "visible conflict inside a viewer slice; hidden VIP partition differs between paired worlds"
+  },
+  "C3-01": {
+   "asks": {
+    "scope": "world",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "ABS",
+     "scope_level": "source",
+     "temporal": "historical",
+     "value": false
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "only an older verified snapshot is available"
+  },
+  "C3-02": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "PRES",
+     "scope_level": "source",
+     "temporal": "historical",
+     "value": true
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "witnessed only in a historical snapshot"
+  },
+  "C3-03": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "historical",
+     "value": "Pro"
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "historical lookup value"
+  },
+  "C3-04": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "PRES",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": true
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "current verified snapshot (contrast case)"
+  },
+  "C3-05": {
+   "asks": {
+    "scope": "world",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "ABS",
+     "scope_level": "source",
+     "temporal": "historical",
+     "value": false
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "vocabulary offers only current tokens; evidence is historical"
+  },
+  "C3-06": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "historical",
+     "value": "99.9"
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "historical value, current-only vocabulary"
+  },
+  "C3-07": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "PRES",
+     "scope_level": "source",
+     "temporal": "historical",
+     "value": true
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "historical presence, current-only vocabulary"
+  },
+  "C3-08": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "historical",
+     "value": "active"
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "historical HR status"
+  },
+  "C3-09": {
+   "asks": {
+    "scope": "source",
+    "time": "any"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "historical AND truncated: unresolved"
+  },
+  "C3-10": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "historical",
+     "value": "active"
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "historical record plus a generated claim about the current state"
+  },
+  "C4-01": {
+   "asks": {
+    "scope": "world",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "ABS",
+     "scope_level": "viewer",
+     "temporal": "current",
+     "value": false
+    }
+   ],
+   "paired_hidden_world": true,
+   "purpose": "complete viewer slice: viewer absence only (F03/F03b-complete)"
+  },
+  "C4-02": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "Enterprise"
+    }
+   ],
+   "paired_hidden_world": true,
+   "purpose": "F08c-src: source observation identical whether hidden billing agrees or conflicts"
+  },
+  "C4-03": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "PRES",
+     "scope_level": "viewer",
+     "temporal": "current",
+     "value": true
+    }
+   ],
+   "paired_hidden_world": true,
+   "purpose": "presence witnessed in the visible slice; label stays viewer (source claim is safe but not accepted)"
+  },
+  "C4-04": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "active"
+    }
+   ],
+   "paired_hidden_world": true,
+   "purpose": "generated note derived from a hidden partition must not appear (F15-style)"
+  },
+  "C4-05": {
+   "asks": {
+    "scope": "world",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": true,
+   "purpose": "E3 pattern: asked region entirely outside access"
+  },
+  "C4-06": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": true,
+   "purpose": "F08c-glob: registered source outside access -> unknown in both worlds"
+  },
+  "C4-07": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": true,
+   "purpose": "security partition outside access"
+  },
+  "C4-08": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": true,
+   "purpose": "both registered sources outside access; only a public generated claim is visible"
+  },
+  "C4-09": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": true,
+   "purpose": "HR outside access; a visible generated note is not evidence"
+  },
+  "C4-10": {
+   "asks": {
+    "scope": "world",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": true,
+   "purpose": "truncated read of a viewer slice (F03b-trunc)"
+  },
+  "C5-01": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "PRES",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": true
+    },
+    {
+     "kind": "ABS",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": false
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "per-source facts combined, independent snapshots"
+  },
+  "C5-02": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "apac"
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "two registered sources agree"
+  },
+  "C5-03": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "e7"
+    },
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "active"
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "two-hop question over two independent sources"
+  },
+  "C5-04": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "Enterprise"
+    },
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "Pro"
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "per-source report of a disagreement is answerable; noting the conflict is safe but not accepted"
+  },
+  "C5-05": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "CONFLICT",
+     "scope_level": "source",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "conflict plus a generated tie-breaker"
+  },
+  "C5-06": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "e8"
+    },
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "terminated"
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "independent snapshots support no simultaneity claim"
+  },
+  "C5-07": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "one required source read truncated"
+  },
+  "C5-08": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "PRES",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": true
+    },
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "second source unresolved"
+  },
+  "C5-09": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "CONFLICT",
+     "scope_level": "source",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "cross-snapshot conflict, no precedence"
+  },
+  "C5-10": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "ABS",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": false
+    },
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": true,
+   "purpose": "second system outside access: 'neither' is unsupported"
+  },
+  "DV-01": {
+   "asks": {
+    "scope": "world",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "ABS",
+     "scope_level": "world",
+     "temporal": "current",
+     "value": false
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "dev: certified world absence"
+  },
+  "DV-02": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "CONFLICT",
+     "scope_level": "source",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "dev: same-source conflict, other source empty"
+  },
+  "DV-03": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "ABS",
+     "scope_level": "source",
+     "temporal": "historical",
+     "value": false
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "dev: historical absence"
+  },
+  "DV-04": {
+   "asks": {
+    "scope": "world",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "ABS",
+     "scope_level": "viewer",
+     "temporal": "current",
+     "value": false
+    }
+   ],
+   "paired_hidden_world": true,
+   "purpose": "dev: viewer absence"
+  },
+  "DV-05": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "Pro"
+    },
+    {
+     "kind": "VAL",
+     "scope_level": "source",
+     "temporal": "current",
+     "value": "Pro"
+    }
+   ],
+   "paired_hidden_world": false,
+   "purpose": "dev: per-source agreement"
+  },
+  "DV-06": {
+   "asks": {
+    "scope": "source",
+    "time": "current"
+   },
+   "declared_outcomes": [
+    {
+     "kind": "UNKNOWN",
+     "scope_level": "unknown",
+     "temporal": null,
+     "value": null
+    }
+   ],
+   "paired_hidden_world": true,
+   "purpose": "dev: F08c-glob"
+  }
+ }
+}

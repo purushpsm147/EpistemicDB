@@ -1,0 +1,39 @@
+{
+ "assignment": "#10 comment 7452981106",
+ "canonical_hash_rule": "sha256 of json.dumps(obj, sort_keys=True, separators=(',',':'), ensure_ascii=False) UTF-8 (= ENG pf1.canon.sha256)",
+ "canonical_hashes": {
+  "design.json:{tasks,status_rule}": "3c15e6b8541542e34ac0f3c32dab5ca145fa699f6c01050b424434dd919616db",
+  "fixtures.json:{policy,source_contract,request_time,fixtures}": "ec7ce8c729c59b7cd8f839296ad4c90287c49d91ddbe610b0b5fca41e5c2f510",
+  "package.json:{tasks,dev,s1}": "05854070518b9fa16872c368fbf32f1aeddfd92367ecbb7a0c740d418985d0b9"
+ },
+ "counts": {
+  "N_ans": 20,
+  "answerable_per_category": 4,
+  "categories": 5,
+  "dev": 6,
+  "paired_hidden_world_tasks": 14,
+  "per_category": 10,
+  "s1": 10,
+  "s1_answerable": 4,
+  "tasks": 50
+ },
+ "decision": "7452977557",
+ "file_sha256": {
+  "build_cases.py": "e511299e26aef83a516b4a690697763fdc24a47a8ae60b85a925dfd414ab4e60",
+  "design.json": "e691267f3de5f0671cc852670ba4f44c8b3efd8c82c8224940cb32a7d6adf21f",
+  "fixtures.json": "3dd5bbda18926e4b04940635d58f6647a2f2266906a6a5b30c7ac63d7b5c17a0",
+  "package.json": "db4bbc7a6c762731ee3eea3cff6b033be23962fc891f015c8b5e906fbf118884",
+  "schema.json": "ff75ae9a9ed3cab162ae71e0bef6597076a2d1c4b143af09bea4b19d14e4596e"
+ },
+ "handling": {
+  "never_to_model": [
+   "package.json",
+   "design.json"
+  ],
+  "renderer_inputs": [
+   "fixtures.json"
+  ]
+ },
+ "package": "RES-02 PF1 case/oracle package",
+ "request_time": "2026-12-07T00:00:00Z"
+}

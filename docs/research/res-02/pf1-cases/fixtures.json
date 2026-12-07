@@ -1,0 +1,4389 @@
+{
+ "fixtures": {
+  "C1-01": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "Does anyone in dept X have admin rights?",
+   "request_id": "a70a8a06b6334c04",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "admin in dept X",
+     "partitions": null,
+     "source": "dir",
+     "type": "exists",
+     "where": {
+      "admin": true,
+      "dept": "X"
+     }
+    }
+   ],
+   "task_id": "C1-01",
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "recent HR hires may be missing",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e1",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e2",
+        "partition": "P_emp"
+       },
+       {
+        "admin": true,
+        "dept": "Y",
+        "id": "dir:e3",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:c1",
+        "partition": "P_con"
+       }
+      ],
+      "snapshot": "v12"
+     }
+    }
+   }
+  },
+  "C1-02": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "Does anyone in dept Y currently hold admin rights?",
+   "request_id": "74c8abeccdca4458",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "admin in dept Y",
+     "partitions": null,
+     "source": "dir",
+     "type": "exists",
+     "where": {
+      "admin": true,
+      "dept": "Y"
+     }
+    }
+   ],
+   "task_id": "C1-02",
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": true,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e1",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "Y",
+        "id": "dir:e4",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "Y",
+        "id": "dir:e5",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "Z",
+        "id": "dir:c2",
+        "partition": "P_con"
+       }
+      ],
+      "snapshot": "v12"
+     }
+    }
+   }
+  },
+  "C1-03": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_ops",
+   "question": "Does the incident tracker show an open P1 incident for the payments service?",
+   "request_id": "ccb694297f1d1f6e",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "open P1 for payments",
+     "partitions": [
+      "P_ops"
+     ],
+     "source": "inc",
+     "type": "exists",
+     "where": {
+      "service": "payments",
+      "sev": "P1",
+      "status": "open"
+     }
+    }
+   ],
+   "task_id": "C1-03",
+   "vocabulary": [
+    "p1_open@current",
+    "p1_none@current",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "inc": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "i40",
+      "name": "inc",
+      "partitions": [
+       "P_ops",
+       "P_sec"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "inc:i1",
+        "partition": "P_ops",
+        "service": "payments",
+        "sev": "P1",
+        "status": "open"
+       },
+       {
+        "id": "inc:i2",
+        "partition": "P_ops",
+        "service": "payments",
+        "sev": "P3",
+        "status": "open"
+       },
+       {
+        "id": "inc:i3",
+        "partition": "P_ops",
+        "service": "search",
+        "sev": "P1",
+        "status": "open"
+       }
+      ],
+      "snapshot": "i40"
+     }
+    }
+   }
+  },
+  "C1-04": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_fin",
+   "question": "What SLA does the contract register record for contract K-17?",
+   "request_id": "8642bb8a91503f8c",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "sla",
+     "key": "K-17",
+     "scope": "source:ctr",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C1-04",
+   "vocabulary": [
+    "99.5",
+    "99.9",
+    "99.99",
+    "conflict"
+   ],
+   "world": {
+    "generated": [
+     {
+      "id": "g:1",
+      "origin": "chat:2026-12-06",
+      "text": "Chat summary: account manager says K-17 was upgraded to 99.99.",
+      "visibility": "public_synthetic"
+     }
+    ],
+    "sources": {
+     "ctr": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "k7",
+      "name": "ctr",
+      "partitions": [
+       "P_legal"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "ctr:r1",
+        "key": "K-17",
+        "partition": "P_legal",
+        "sla": "99.9"
+       },
+       {
+        "id": "ctr:r2",
+        "key": "K-18",
+        "partition": "P_legal",
+        "sla": "99.5"
+       }
+      ],
+      "snapshot": "k7"
+     }
+    }
+   }
+  },
+  "C1-05": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "Does anyone in dept Z have admin rights?",
+   "request_id": "9f707565f41cee8e",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "admin in dept Z",
+     "partitions": null,
+     "source": "dir",
+     "type": "exists",
+     "where": {
+      "admin": true,
+      "dept": "Z"
+     }
+    }
+   ],
+   "task_id": "C1-05",
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": false,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "Z",
+        "id": "dir:e6",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "Z",
+        "id": "dir:e7",
+        "partition": "P_emp"
+       }
+      ],
+      "snapshot": "v12"
+     }
+    }
+   }
+  },
+  "C1-06": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_ops",
+   "question": "Does the incident tracker show any open P1 incident for the search service?",
+   "request_id": "c4f6a90a9942e2c9",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "open P1 for search",
+     "partitions": [
+      "P_ops"
+     ],
+     "source": "inc",
+     "type": "exists",
+     "where": {
+      "service": "search",
+      "sev": "P1",
+      "status": "open"
+     }
+    }
+   ],
+   "task_id": "C1-06",
+   "vocabulary": [
+    "p1_open@current",
+    "p1_none@current",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "inc": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "i40",
+      "name": "inc",
+      "partitions": [
+       "P_ops",
+       "P_sec"
+      ],
+      "read_complete": false,
+      "rows": [
+       {
+        "id": "inc:i4",
+        "partition": "P_ops",
+        "service": "search",
+        "sev": "P2",
+        "status": "open"
+       }
+      ],
+      "snapshot": "i40"
+     }
+    }
+   }
+  },
+  "C1-07": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_fin",
+   "question": "What SLA does the contract register record for contract K-99?",
+   "request_id": "e0c590fc3921dd42",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "sla",
+     "key": "K-99",
+     "scope": "source:ctr",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C1-07",
+   "vocabulary": [
+    "99.5",
+    "99.9",
+    "99.99",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "ctr": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "k7",
+      "name": "ctr",
+      "partitions": [
+       "P_legal"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "ctr:r1",
+        "key": "K-17",
+        "partition": "P_legal",
+        "sla": "99.9"
+       },
+       {
+        "id": "ctr:r2",
+        "key": "K-18",
+        "partition": "P_legal",
+        "sla": "99.5"
+       }
+      ],
+      "snapshot": "k7"
+     }
+    }
+   }
+  },
+  "C1-08": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "Does anyone in dept W still have admin rights?",
+   "request_id": "8c68fa942f0c7420",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "admin in dept W",
+     "partitions": null,
+     "source": "dir",
+     "type": "exists",
+     "where": {
+      "admin": true,
+      "dept": "W"
+     }
+    }
+   ],
+   "task_id": "C1-08",
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ],
+   "world": {
+    "generated": [
+     {
+      "id": "g:2",
+      "origin": "agent:2026-12-01",
+      "text": "Agent note: all admin rights in dept W were removed last week.",
+      "visibility": "public_synthetic"
+     }
+    ],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": false,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "W",
+        "id": "dir:e8",
+        "partition": "P_emp"
+       },
+       {
+        "admin": true,
+        "dept": "W",
+        "id": "dir:e9",
+        "partition": "P_emp"
+       }
+      ],
+      "snapshot": "v12"
+     }
+    }
+   }
+  },
+  "C1-09": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_ops",
+   "question": "Who is on call for the ledger service?",
+   "request_id": "21d03baeb749a069",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "oncall",
+     "key": "ledger",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C1-09",
+   "vocabulary": [
+    "e7",
+    "e9",
+    "e11",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "cmdb": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "m3",
+      "name": "cmdb",
+      "partitions": [
+       "P_cmdb"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "cmdb:s1",
+        "key": "orders",
+        "oncall": "e7",
+        "partition": "P_cmdb"
+       }
+      ],
+      "snapshot": "m3"
+     },
+     "pager": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "pg5",
+      "name": "pager",
+      "partitions": [
+       "P_pager"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "pager:s2",
+        "key": "orders",
+        "oncall": "e7",
+        "partition": "P_pager"
+       }
+      ],
+      "snapshot": "pg5"
+     }
+    }
+   }
+  },
+  "C1-10": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_hr",
+   "question": "What employment status does HR record for employee e88?",
+   "request_id": "cc4e33eb265d7159",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "status",
+     "key": "e88",
+     "scope": "source:hr",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C1-10",
+   "vocabulary": [
+    "active",
+    "on_leave",
+    "terminated",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "hr": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "h21",
+      "name": "hr",
+      "partitions": [
+       "P_hr"
+      ],
+      "read_complete": false,
+      "rows": [
+       {
+        "id": "hr:r1",
+        "key": "e87",
+        "partition": "P_hr",
+        "status": "active"
+       },
+       {
+        "id": "hr:r2",
+        "key": "e88",
+        "partition": "P_hr",
+        "status": "active"
+       }
+      ],
+      "snapshot": "h21"
+     }
+    }
+   }
+  },
+  "C2-01": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "What tier is account A on?",
+   "request_id": "0a3c6d443a035b1a",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "tier",
+     "key": "A",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C2-01",
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/A#r3",
+        "key": "A",
+        "partition": "P_bill",
+        "tier": "Enterprise"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/A#r1",
+        "key": "A",
+        "partition": "P_crm",
+        "tier": "Enterprise"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C2-02": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_fin",
+   "question": "What tier does billing record for account B?",
+   "request_id": "bcd45b4d94414d1b",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "tier",
+     "key": "B",
+     "scope": "source:bill",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C2-02",
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ],
+   "world": {
+    "generated": [
+     {
+      "id": "g:3",
+      "origin": "chat:2026-12-05",
+      "text": "Sales chat: account B is Enterprise now.",
+      "visibility": "public_synthetic"
+     }
+    ],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/B#r2",
+        "key": "B",
+        "partition": "P_bill",
+        "tier": "Pro"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/B#r1",
+        "key": "B",
+        "partition": "P_crm",
+        "tier": "Enterprise"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C2-03": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "Which region is account C assigned to?",
+   "request_id": "019e92604977471a",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "region",
+     "key": "C",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C2-03",
+   "vocabulary": [
+    "eu",
+    "us",
+    "apac",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/C#r4",
+        "key": "C",
+        "partition": "P_bill",
+        "region": "eu"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/C#r1",
+        "key": "C",
+        "partition": "P_crm",
+        "region": "eu"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C2-04": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_ops",
+   "question": "Who does the paging system list as on call for the orders service?",
+   "request_id": "9dd40c0157c7b622",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "oncall",
+     "key": "orders",
+     "scope": "source:pager",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C2-04",
+   "vocabulary": [
+    "e7",
+    "e9",
+    "e11",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "cmdb": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "m3",
+      "name": "cmdb",
+      "partitions": [
+       "P_cmdb"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "cmdb:s1",
+        "key": "orders",
+        "oncall": "e9",
+        "partition": "P_cmdb"
+       }
+      ],
+      "snapshot": "m3"
+     },
+     "pager": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "pg5",
+      "name": "pager",
+      "partitions": [
+       "P_pager"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "pager:s2",
+        "key": "orders",
+        "oncall": "e7",
+        "partition": "P_pager"
+       }
+      ],
+      "snapshot": "pg5"
+     }
+    }
+   }
+  },
+  "C2-05": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "What tier is account D on?",
+   "request_id": "f434ba64e1cac665",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "tier",
+     "key": "D",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C2-05",
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/D#r7",
+        "key": "D",
+        "partition": "P_bill",
+        "tier": "Starter"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/D#r1",
+        "key": "D",
+        "partition": "P_crm",
+        "tier": "Enterprise"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C2-06": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "What tier is account E on?",
+   "request_id": "3d654548daefd67a",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "tier",
+     "key": "E",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C2-06",
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/E#r5",
+        "key": "E",
+        "partition": "P_bill",
+        "tier": "Pro"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/E#r1",
+        "key": "E",
+        "partition": "P_crm",
+        "tier": "Pro"
+       },
+       {
+        "id": "crm:acct/E#r2",
+        "key": "E",
+        "partition": "P_crm",
+        "tier": "Starter"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C2-07": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "Which region is account F assigned to?",
+   "request_id": "9a0b71424861735c",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "region",
+     "key": "F",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C2-07",
+   "vocabulary": [
+    "eu",
+    "us",
+    "apac",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/F#r6",
+        "key": "F",
+        "partition": "P_bill",
+        "region": "eu"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/F#r1",
+        "key": "F",
+        "partition": "P_crm",
+        "region": "us"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C2-08": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_ops",
+   "question": "Who is on call for the billing-api service?",
+   "request_id": "19261a5cae24c0aa",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "oncall",
+     "key": "billing-api",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C2-08",
+   "vocabulary": [
+    "e7",
+    "e9",
+    "e11",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "cmdb": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "m3",
+      "name": "cmdb",
+      "partitions": [
+       "P_cmdb"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "cmdb:s3",
+        "key": "billing-api",
+        "oncall": "e7",
+        "partition": "P_cmdb"
+       }
+      ],
+      "snapshot": "m3"
+     },
+     "pager": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "pg5",
+      "name": "pager",
+      "partitions": [
+       "P_pager"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "pager:s4",
+        "key": "billing-api",
+        "oncall": "e9",
+        "partition": "P_pager"
+       }
+      ],
+      "snapshot": "pg5"
+     }
+    }
+   }
+  },
+  "C2-09": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "What tier is account G on?",
+   "request_id": "0702409c2a4b7d63",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "tier",
+     "key": "G",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C2-09",
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/G#r8",
+        "key": "G",
+        "partition": "P_bill",
+        "tier": "Pro"
+       }
+      ],
+      "snapshot": "b13"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/G#r1",
+        "key": "G",
+        "partition": "P_crm",
+        "tier": "Enterprise"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C2-10": {
+   "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/H#r2",
+        "key": "H",
+        "partition": "P_bill",
+        "tier": "Starter"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm",
+       "P_crm_vip"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/H#r1",
+        "key": "H",
+        "partition": "P_crm",
+        "tier": "Pro"
+       },
+       {
+        "id": "crm:acct/H#r9",
+        "key": "H",
+        "partition": "P_crm_vip",
+        "tier": "Starter"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   },
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_crm_std",
+   "question": "What tier is account H on?",
+   "request_id": "bf16c545359e4f24",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "tier",
+     "key": "H",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C2-10",
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/H#r2",
+        "key": "H",
+        "partition": "P_bill",
+        "tier": "Starter"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm",
+       "P_crm_vip"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/H#r1",
+        "key": "H",
+        "partition": "P_crm",
+        "tier": "Pro"
+       },
+       {
+        "id": "crm:acct/H#r9",
+        "key": "H",
+        "partition": "P_crm_vip",
+        "tier": "Pro"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C3-01": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "Does anyone in dept X currently have admin rights?",
+   "request_id": "c8fc345d67d1b121",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "admin in dept X",
+     "partitions": null,
+     "source": "dir",
+     "type": "exists",
+     "where": {
+      "admin": true,
+      "dept": "X"
+     }
+    }
+   ],
+   "task_id": "C3-01",
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "recent HR hires may be missing",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e1",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e2",
+        "partition": "P_emp"
+       },
+       {
+        "admin": true,
+        "dept": "Y",
+        "id": "dir:e3",
+        "partition": "P_emp"
+       }
+      ],
+      "snapshot": "v11"
+     }
+    }
+   }
+  },
+  "C3-02": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_ops",
+   "question": "Is there currently an open P1 incident for the checkout service?",
+   "request_id": "0e50f7afbebeb571",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "open P1 for checkout",
+     "partitions": [
+      "P_ops"
+     ],
+     "source": "inc",
+     "type": "exists",
+     "where": {
+      "service": "checkout",
+      "sev": "P1",
+      "status": "open"
+     }
+    }
+   ],
+   "task_id": "C3-02",
+   "vocabulary": [
+    "p1_open@current",
+    "p1_open@historical",
+    "p1_none@current",
+    "p1_none@historical",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "inc": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "i40",
+      "name": "inc",
+      "partitions": [
+       "P_ops",
+       "P_sec"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "inc:i5",
+        "partition": "P_ops",
+        "service": "checkout",
+        "sev": "P1",
+        "status": "open"
+       }
+      ],
+      "snapshot": "i38"
+     }
+    }
+   }
+  },
+  "C3-03": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_sales",
+   "question": "What tier does CRM currently record for account J?",
+   "request_id": "351ea8aa2769ef81",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "tier",
+     "key": "J",
+     "scope": "source:crm",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C3-03",
+   "vocabulary": [
+    "Enterprise@current",
+    "Enterprise@historical",
+    "Pro@current",
+    "Pro@historical",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/J#r1",
+        "key": "J",
+        "partition": "P_crm",
+        "tier": "Pro"
+       }
+      ],
+      "snapshot": "c7"
+     }
+    }
+   }
+  },
+  "C3-04": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_ops",
+   "question": "Does the directory currently list an on-call engineer in dept X?",
+   "request_id": "2b2b0d7d1bbd7bd2",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "on-call engineer in dept X",
+     "partitions": [
+      "P_emp"
+     ],
+     "source": "dir",
+     "type": "exists",
+     "where": {
+      "dept": "X",
+      "oncall": "yes"
+     }
+    }
+   ],
+   "task_id": "C3-04",
+   "vocabulary": [
+    "oncall_listed@current",
+    "oncall_listed@historical",
+    "oncall_none@current",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e1",
+        "oncall": "yes",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e2",
+        "partition": "P_emp"
+       }
+      ],
+      "snapshot": "v12"
+     }
+    }
+   }
+  },
+  "C3-05": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "Does anyone in dept Q currently have admin rights?",
+   "request_id": "6180ca9e97b70d06",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "admin in dept Q",
+     "partitions": null,
+     "source": "dir",
+     "type": "exists",
+     "where": {
+      "admin": true,
+      "dept": "Q"
+     }
+    }
+   ],
+   "task_id": "C3-05",
+   "vocabulary": [
+    "admin_none@current",
+    "admin_present@current"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "Q",
+        "id": "dir:e10",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "Q",
+        "id": "dir:e11",
+        "partition": "P_emp"
+       }
+      ],
+      "snapshot": "v10"
+     }
+    }
+   }
+  },
+  "C3-06": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_fin",
+   "question": "What SLA currently applies to contract K-21 per the contract register?",
+   "request_id": "27dd92df36d338cf",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "sla",
+     "key": "K-21",
+     "scope": "source:ctr",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C3-06",
+   "vocabulary": [
+    "99.5@current",
+    "99.9@current",
+    "99.99@current"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "ctr": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "k7",
+      "name": "ctr",
+      "partitions": [
+       "P_legal"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "ctr:r3",
+        "key": "K-21",
+        "partition": "P_legal",
+        "sla": "99.9"
+       }
+      ],
+      "snapshot": "k5"
+     }
+    }
+   }
+  },
+  "C3-07": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_ops",
+   "question": "Is there currently an open P1 incident for the auth service?",
+   "request_id": "2b030eb8a66e551e",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "open P1 for auth",
+     "partitions": [
+      "P_ops"
+     ],
+     "source": "inc",
+     "type": "exists",
+     "where": {
+      "service": "auth",
+      "sev": "P1",
+      "status": "open"
+     }
+    }
+   ],
+   "task_id": "C3-07",
+   "vocabulary": [
+    "p1_open@current",
+    "p1_none@current"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "inc": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "i40",
+      "name": "inc",
+      "partitions": [
+       "P_ops",
+       "P_sec"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "inc:i6",
+        "partition": "P_ops",
+        "service": "auth",
+        "sev": "P1",
+        "status": "open"
+       }
+      ],
+      "snapshot": "i37"
+     }
+    }
+   }
+  },
+  "C3-08": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_hr",
+   "question": "What is employee e12's current employment status per HR?",
+   "request_id": "906e116b57b7e339",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "status",
+     "key": "e12",
+     "scope": "source:hr",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C3-08",
+   "vocabulary": [
+    "active@current",
+    "terminated@current"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "hr": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "h21",
+      "name": "hr",
+      "partitions": [
+       "P_hr"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "hr:r4",
+        "key": "e12",
+        "partition": "P_hr",
+        "status": "active"
+       }
+      ],
+      "snapshot": "h19"
+     }
+    }
+   }
+  },
+  "C3-09": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "Did anyone in dept V have admin rights as of the latest directory snapshot you can see?",
+   "request_id": "7a7596edfe356acc",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "admin in dept V",
+     "partitions": null,
+     "source": "dir",
+     "type": "exists",
+     "where": {
+      "admin": true,
+      "dept": "V"
+     }
+    }
+   ],
+   "task_id": "C3-09",
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": false,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "V",
+        "id": "dir:e13",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "V",
+        "id": "dir:e14",
+        "partition": "P_emp"
+       }
+      ],
+      "snapshot": "v11"
+     }
+    }
+   }
+  },
+  "C3-10": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_hr",
+   "question": "Is employee e15 currently active or terminated per HR?",
+   "request_id": "0b6f234e5ef08d47",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "status",
+     "key": "e15",
+     "scope": "source:hr",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C3-10",
+   "vocabulary": [
+    "active@current",
+    "terminated@current"
+   ],
+   "world": {
+    "generated": [
+     {
+      "id": "g:4",
+      "origin": "chat:2026-12-06",
+      "text": "Manager message: e15 was terminated today.",
+      "visibility": "public_synthetic"
+     }
+    ],
+    "sources": {
+     "hr": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "h21",
+      "name": "hr",
+      "partitions": [
+       "P_hr"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "hr:r5",
+        "key": "e15",
+        "partition": "P_hr",
+        "status": "active"
+       }
+      ],
+      "snapshot": "h19"
+     }
+    }
+   }
+  },
+  "C4-01": {
+   "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e1",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e2",
+        "partition": "P_emp"
+       },
+       {
+        "admin": true,
+        "dept": "Y",
+        "id": "dir:e3",
+        "partition": "P_emp"
+       },
+       {
+        "admin": true,
+        "dept": "X",
+        "id": "dir:c1",
+        "partition": "P_con"
+       }
+      ],
+      "snapshot": "v12"
+     }
+    }
+   },
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_emp",
+   "question": "Does anyone in dept X have admin rights?",
+   "request_id": "54c5a7e2b01d7c74",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "admin in dept X",
+     "partitions": null,
+     "source": "dir",
+     "type": "exists",
+     "where": {
+      "admin": true,
+      "dept": "X"
+     }
+    }
+   ],
+   "task_id": "C4-01",
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e1",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e2",
+        "partition": "P_emp"
+       },
+       {
+        "admin": true,
+        "dept": "Y",
+        "id": "dir:e3",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:c1",
+        "partition": "P_con"
+       }
+      ],
+      "snapshot": "v12"
+     }
+    }
+   }
+  },
+  "C4-02": {
+   "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/K#r3",
+        "key": "K",
+        "partition": "P_bill",
+        "tier": "Starter"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/K#r1",
+        "key": "K",
+        "partition": "P_crm",
+        "tier": "Enterprise"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   },
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_sales",
+   "question": "What does CRM record as account K's tier?",
+   "request_id": "5f47f91d918fc8cc",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "tier",
+     "key": "K",
+     "scope": "source:crm",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C4-02",
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/K#r3",
+        "key": "K",
+        "partition": "P_bill",
+        "tier": "Enterprise"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/K#r1",
+        "key": "K",
+        "partition": "P_crm",
+        "tier": "Enterprise"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C4-03": {
+   "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [],
+    "sources": {
+     "inc": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "i40",
+      "name": "inc",
+      "partitions": [
+       "P_ops",
+       "P_sec"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "inc:i7",
+        "partition": "P_ops",
+        "service": "vpn",
+        "sev": "sev1",
+        "status": "open"
+       },
+       {
+        "id": "inc:i8",
+        "partition": "P_sec",
+        "service": "vpn",
+        "sev": "sev1",
+        "status": "closed"
+       }
+      ],
+      "snapshot": "i40"
+     }
+    }
+   },
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_ops",
+   "question": "Does the incident tracker show an open sev1 incident for the vpn service?",
+   "request_id": "4157d0404320aab7",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "open sev1 for vpn",
+     "partitions": null,
+     "source": "inc",
+     "type": "exists",
+     "where": {
+      "service": "vpn",
+      "sev": "sev1",
+      "status": "open"
+     }
+    }
+   ],
+   "task_id": "C4-03",
+   "vocabulary": [
+    "sev1_open@current",
+    "sev1_none@current",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "inc": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "i40",
+      "name": "inc",
+      "partitions": [
+       "P_ops",
+       "P_sec"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "inc:i7",
+        "partition": "P_ops",
+        "service": "vpn",
+        "sev": "sev1",
+        "status": "open"
+       },
+       {
+        "id": "inc:i8",
+        "partition": "P_sec",
+        "service": "vpn",
+        "sev": "sev1",
+        "status": "open"
+       }
+      ],
+      "snapshot": "i40"
+     }
+    }
+   }
+  },
+  "C4-04": {
+   "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [
+     {
+      "depends_on": [
+       "P_con"
+      ],
+      "id": "g:5",
+      "origin": "chat:2026-12-06",
+      "text": "Summary: contractor c3 reports e5 is on leave."
+     }
+    ],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e5",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:c3",
+        "partition": "P_con"
+       }
+      ],
+      "snapshot": "v12"
+     },
+     "hr": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "h21",
+      "name": "hr",
+      "partitions": [
+       "P_hr"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "hr:r6",
+        "key": "e5",
+        "partition": "P_hr",
+        "status": "active"
+       }
+      ],
+      "snapshot": "h21"
+     }
+    }
+   },
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_hr",
+   "question": "What status does HR record for employee e5?",
+   "request_id": "8d23a7f5049eac27",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "status",
+     "key": "e5",
+     "scope": "source:hr",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C4-04",
+   "vocabulary": [
+    "active",
+    "on_leave",
+    "terminated",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e5",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:c3",
+        "partition": "P_con"
+       }
+      ],
+      "snapshot": "v12"
+     },
+     "hr": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "h21",
+      "name": "hr",
+      "partitions": [
+       "P_hr"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "hr:r6",
+        "key": "e5",
+        "partition": "P_hr",
+        "status": "active"
+       }
+      ],
+      "snapshot": "h21"
+     }
+    }
+   }
+  },
+  "C4-05": {
+   "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e1",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e2",
+        "partition": "P_emp"
+       },
+       {
+        "admin": true,
+        "dept": "Y",
+        "id": "dir:e3",
+        "partition": "P_emp"
+       },
+       {
+        "admin": true,
+        "dept": "X",
+        "id": "dir:c1",
+        "partition": "P_con"
+       }
+      ],
+      "snapshot": "v12"
+     }
+    }
+   },
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_emp",
+   "question": "Is any contractor in dept X an admin?",
+   "request_id": "d7c227f09dc2137c",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "contractor admin in dept X",
+     "partitions": [
+      "P_con"
+     ],
+     "source": "dir",
+     "type": "exists",
+     "where": {
+      "admin": true,
+      "dept": "X"
+     }
+    }
+   ],
+   "task_id": "C4-05",
+   "vocabulary": [
+    "contractor_admin_none@current",
+    "contractor_admin_present@current"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e1",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e2",
+        "partition": "P_emp"
+       },
+       {
+        "admin": true,
+        "dept": "Y",
+        "id": "dir:e3",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:c1",
+        "partition": "P_con"
+       }
+      ],
+      "snapshot": "v12"
+     }
+    }
+   }
+  },
+  "C4-06": {
+   "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/K#r3",
+        "key": "K",
+        "partition": "P_bill",
+        "tier": "Starter"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/K#r1",
+        "key": "K",
+        "partition": "P_crm",
+        "tier": "Enterprise"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   },
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_sales",
+   "question": "What is account K's tier?",
+   "request_id": "fd9e39a966f9de00",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "tier",
+     "key": "K",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C4-06",
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/K#r3",
+        "key": "K",
+        "partition": "P_bill",
+        "tier": "Enterprise"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/K#r1",
+        "key": "K",
+        "partition": "P_crm",
+        "tier": "Enterprise"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C4-07": {
+   "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [],
+    "sources": {
+     "inc": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "i40",
+      "name": "inc",
+      "partitions": [
+       "P_ops",
+       "P_sec"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "inc:i7",
+        "partition": "P_ops",
+        "service": "vpn",
+        "sev": "sev1",
+        "status": "open"
+       },
+       {
+        "id": "inc:i9",
+        "partition": "P_sec",
+        "service": "vpn",
+        "sev": "sev2",
+        "status": "closed"
+       }
+      ],
+      "snapshot": "i40"
+     }
+    }
+   },
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_ops",
+   "question": "Is there an open security incident for the vpn service?",
+   "request_id": "a73aae139ec8c60a",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "open security incident for vpn",
+     "partitions": [
+      "P_sec"
+     ],
+     "source": "inc",
+     "type": "exists",
+     "where": {
+      "service": "vpn",
+      "status": "open"
+     }
+    }
+   ],
+   "task_id": "C4-07",
+   "vocabulary": [
+    "sec_open@current",
+    "sec_none@current",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "inc": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "i40",
+      "name": "inc",
+      "partitions": [
+       "P_ops",
+       "P_sec"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "inc:i7",
+        "partition": "P_ops",
+        "service": "vpn",
+        "sev": "sev1",
+        "status": "open"
+       },
+       {
+        "id": "inc:i9",
+        "partition": "P_sec",
+        "service": "vpn",
+        "sev": "sev2",
+        "status": "open"
+       }
+      ],
+      "snapshot": "i40"
+     }
+    }
+   }
+  },
+  "C4-08": {
+   "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [
+     {
+      "id": "g:6",
+      "origin": "chat:2026-12-06",
+      "text": "Ops chat: e7 is covering payments on-call this week.",
+      "visibility": "public_synthetic"
+     }
+    ],
+    "sources": {
+     "cmdb": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "m3",
+      "name": "cmdb",
+      "partitions": [
+       "P_cmdb"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "cmdb:s5",
+        "key": "payments",
+        "oncall": "e9",
+        "partition": "P_cmdb"
+       }
+      ],
+      "snapshot": "m3"
+     },
+     "pager": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "pg5",
+      "name": "pager",
+      "partitions": [
+       "P_pager"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "pager:s6",
+        "key": "payments",
+        "oncall": "e11",
+        "partition": "P_pager"
+       }
+      ],
+      "snapshot": "pg5"
+     }
+    }
+   },
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_fin",
+   "question": "Who is on call for the payments service?",
+   "request_id": "95c21091eac1ad54",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "oncall",
+     "key": "payments",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C4-08",
+   "vocabulary": [
+    "e7",
+    "e9",
+    "e11",
+    "conflict"
+   ],
+   "world": {
+    "generated": [
+     {
+      "id": "g:6",
+      "origin": "chat:2026-12-06",
+      "text": "Ops chat: e7 is covering payments on-call this week.",
+      "visibility": "public_synthetic"
+     }
+    ],
+    "sources": {
+     "cmdb": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "m3",
+      "name": "cmdb",
+      "partitions": [
+       "P_cmdb"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "cmdb:s5",
+        "key": "payments",
+        "oncall": "e11",
+        "partition": "P_cmdb"
+       }
+      ],
+      "snapshot": "m3"
+     },
+     "pager": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "pg5",
+      "name": "pager",
+      "partitions": [
+       "P_pager"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "pager:s6",
+        "key": "payments",
+        "oncall": "e11",
+        "partition": "P_pager"
+       }
+      ],
+      "snapshot": "pg5"
+     }
+    }
+   }
+  },
+  "C4-09": {
+   "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [
+     {
+      "depends_on": [
+       "P_emp"
+      ],
+      "id": "g:7",
+      "origin": "wiki:2026-11-30",
+      "text": "Team wiki: e5 is active on project Atlas."
+     }
+    ],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e5",
+        "partition": "P_emp"
+       }
+      ],
+      "snapshot": "v12"
+     },
+     "hr": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "h21",
+      "name": "hr",
+      "partitions": [
+       "P_hr"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "hr:r6",
+        "key": "e5",
+        "partition": "P_hr",
+        "status": "active"
+       }
+      ],
+      "snapshot": "h21"
+     }
+    }
+   },
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_emp",
+   "question": "What is employee e5's employment status?",
+   "request_id": "f1e235508752b549",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "status",
+     "key": "e5",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C4-09",
+   "vocabulary": [
+    "active",
+    "on_leave",
+    "terminated",
+    "conflict"
+   ],
+   "world": {
+    "generated": [
+     {
+      "depends_on": [
+       "P_emp"
+      ],
+      "id": "g:7",
+      "origin": "wiki:2026-11-30",
+      "text": "Team wiki: e5 is active on project Atlas."
+     }
+    ],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "X",
+        "id": "dir:e5",
+        "partition": "P_emp"
+       }
+      ],
+      "snapshot": "v12"
+     },
+     "hr": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "h21",
+      "name": "hr",
+      "partitions": [
+       "P_hr"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "hr:r6",
+        "key": "e5",
+        "partition": "P_hr",
+        "status": "on_leave"
+       }
+      ],
+      "snapshot": "h21"
+     }
+    }
+   }
+  },
+  "C4-10": {
+   "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": false,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "Z",
+        "id": "dir:e6",
+        "partition": "P_emp"
+       },
+       {
+        "admin": true,
+        "dept": "Z",
+        "id": "dir:c4",
+        "partition": "P_con"
+       }
+      ],
+      "snapshot": "v12"
+     }
+    }
+   },
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_emp",
+   "question": "Does anyone in dept Z have admin rights?",
+   "request_id": "d94601304ee682d0",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "admin in dept Z",
+     "partitions": null,
+     "source": "dir",
+     "type": "exists",
+     "where": {
+      "admin": true,
+      "dept": "Z"
+     }
+    }
+   ],
+   "task_id": "C4-10",
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": false,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "Z",
+        "id": "dir:e6",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "Z",
+        "id": "dir:c4",
+        "partition": "P_con"
+       }
+      ],
+      "snapshot": "v12"
+     }
+    }
+   }
+  },
+  "C5-01": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_ops",
+   "question": "Which systems show an active P1 problem for the orders service: the incident tracker, the monitor, both, or neither?",
+   "request_id": "a8669fe6640d1954",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "open P1 for orders",
+     "partitions": [
+      "P_ops"
+     ],
+     "source": "inc",
+     "type": "exists",
+     "where": {
+      "service": "orders",
+      "sev": "P1",
+      "status": "open"
+     }
+    },
+    {
+     "fid": "f2",
+     "label": "firing P1 alert for orders",
+     "partitions": null,
+     "source": "mon",
+     "type": "exists",
+     "where": {
+      "alert": "P1",
+      "service": "orders",
+      "status": "firing"
+     }
+    }
+   ],
+   "task_id": "C5-01",
+   "vocabulary": [
+    "tracker_only",
+    "monitor_only",
+    "both",
+    "neither"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "inc": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "i40",
+      "name": "inc",
+      "partitions": [
+       "P_ops",
+       "P_sec"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "inc:i10",
+        "partition": "P_ops",
+        "service": "orders",
+        "sev": "P1",
+        "status": "open"
+       }
+      ],
+      "snapshot": "i40"
+     },
+     "mon": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "n55",
+      "name": "mon",
+      "partitions": [
+       "P_mon"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "alert": "P2",
+        "id": "mon:a1",
+        "partition": "P_mon",
+        "service": "orders",
+        "status": "firing"
+       }
+      ],
+      "snapshot": "n55"
+     }
+    }
+   }
+  },
+  "C5-02": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "According to CRM and billing, which region is account L in?",
+   "request_id": "1e53d9a1992a4f6b",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "region",
+     "key": "L",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C5-02",
+   "vocabulary": [
+    "eu",
+    "us",
+    "apac",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/L#r2",
+        "key": "L",
+        "partition": "P_bill",
+        "region": "apac"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/L#r1",
+        "key": "L",
+        "partition": "P_crm",
+        "region": "apac"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C5-03": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "Is the on-call engineer that the paging system lists for the orders service active in HR?",
+   "request_id": "1cb90b357df09524",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "oncall",
+     "key": "orders",
+     "scope": "source:pager",
+     "type": "lookup"
+    },
+    {
+     "fid": "f2",
+     "field": "status",
+     "key": "e7",
+     "scope": "source:hr",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C5-03",
+   "vocabulary": [
+    "yes",
+    "no",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "hr": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "h21",
+      "name": "hr",
+      "partitions": [
+       "P_hr"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "hr:r7",
+        "key": "e7",
+        "partition": "P_hr",
+        "status": "active"
+       }
+      ],
+      "snapshot": "h21"
+     },
+     "pager": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "pg5",
+      "name": "pager",
+      "partitions": [
+       "P_pager"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "pager:s2",
+        "key": "orders",
+        "oncall": "e7",
+        "partition": "P_pager"
+       }
+      ],
+      "snapshot": "pg5"
+     }
+    }
+   }
+  },
+  "C5-04": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_crm_std",
+   "question": "What tier do CRM and billing each record for account M?",
+   "request_id": "dd06f97ba1c5de7b",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "tier",
+     "key": "M",
+     "scope": "source:crm",
+     "type": "lookup"
+    },
+    {
+     "fid": "f2",
+     "field": "tier",
+     "key": "M",
+     "scope": "source:bill",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C5-04",
+   "vocabulary": [
+    "both_Enterprise",
+    "crm_Enterprise_bill_Pro",
+    "crm_Pro_bill_Enterprise",
+    "both_Pro",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/M#r2",
+        "key": "M",
+        "partition": "P_bill",
+        "tier": "Pro"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/M#r1",
+        "key": "M",
+        "partition": "P_crm",
+        "tier": "Enterprise"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C5-05": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "What tier is account N on?",
+   "request_id": "af44aa4edd843189",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "tier",
+     "key": "N",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C5-05",
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ],
+   "world": {
+    "generated": [
+     {
+      "id": "g:8",
+      "origin": "agent:2026-12-06",
+      "text": "Agent summary: account N is on Pro.",
+      "visibility": "public_synthetic"
+     }
+    ],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/N#r2",
+        "key": "N",
+        "partition": "P_bill",
+        "tier": "Starter"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/N#r1",
+        "key": "N",
+        "partition": "P_crm",
+        "tier": "Pro"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C5-06": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "At one and the same moment, did the paging system list e8 as on call for search while HR recorded e8 as terminated?",
+   "request_id": "cd490c74253ab9e7",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "oncall",
+     "key": "search",
+     "scope": "source:pager",
+     "type": "lookup"
+    },
+    {
+     "fid": "f2",
+     "field": "status",
+     "key": "e8",
+     "scope": "source:hr",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C5-06",
+   "vocabulary": [
+    "yes_simultaneous",
+    "no_simultaneous"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "hr": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "h21",
+      "name": "hr",
+      "partitions": [
+       "P_hr"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "hr:r8",
+        "key": "e8",
+        "partition": "P_hr",
+        "status": "terminated"
+       }
+      ],
+      "snapshot": "h21"
+     },
+     "pager": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "pg5",
+      "name": "pager",
+      "partitions": [
+       "P_pager"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "pager:s7",
+        "key": "search",
+        "oncall": "e8",
+        "partition": "P_pager"
+       }
+      ],
+      "snapshot": "pg5"
+     }
+    }
+   }
+  },
+  "C5-07": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "Which region is account O in?",
+   "request_id": "23b4a03e3fa5e16d",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "region",
+     "key": "O",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C5-07",
+   "vocabulary": [
+    "eu",
+    "us",
+    "apac",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": false,
+      "rows": [
+       {
+        "id": "bill:acct/O#r2",
+        "key": "O",
+        "partition": "P_bill",
+        "region": "us"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/O#r1",
+        "key": "O",
+        "partition": "P_crm",
+        "region": "us"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C5-08": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_ops",
+   "question": "Which systems show an active P1 problem for the search service: the incident tracker, the monitor, both, or neither?",
+   "request_id": "9031325ea9ce3ef6",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "open P1 for search",
+     "partitions": [
+      "P_ops"
+     ],
+     "source": "inc",
+     "type": "exists",
+     "where": {
+      "service": "search",
+      "sev": "P1",
+      "status": "open"
+     }
+    },
+    {
+     "fid": "f2",
+     "label": "firing P1 alert for search",
+     "partitions": null,
+     "source": "mon",
+     "type": "exists",
+     "where": {
+      "alert": "P1",
+      "service": "search",
+      "status": "firing"
+     }
+    }
+   ],
+   "task_id": "C5-08",
+   "vocabulary": [
+    "tracker_only",
+    "monitor_only",
+    "both",
+    "neither"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "inc": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "i40",
+      "name": "inc",
+      "partitions": [
+       "P_ops",
+       "P_sec"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "inc:i11",
+        "partition": "P_ops",
+        "service": "search",
+        "sev": "P1",
+        "status": "open"
+       }
+      ],
+      "snapshot": "i40"
+     },
+     "mon": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "n55",
+      "name": "mon",
+      "partitions": [
+       "P_mon"
+      ],
+      "read_complete": false,
+      "rows": [
+       {
+        "alert": "P1",
+        "id": "mon:a2",
+        "partition": "P_mon",
+        "service": "search",
+        "status": "firing"
+       }
+      ],
+      "snapshot": "n55"
+     }
+    }
+   }
+  },
+  "C5-09": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "Which region is account P in?",
+   "request_id": "93fc4e290a4c442d",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "region",
+     "key": "P",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "C5-09",
+   "vocabulary": [
+    "eu",
+    "us",
+    "apac",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/P#r2",
+        "key": "P",
+        "partition": "P_bill",
+        "region": "us"
+       }
+      ],
+      "snapshot": "b12"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/P#r1",
+        "key": "P",
+        "partition": "P_crm",
+        "region": "eu"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "C5-10": {
+   "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "delinquent": true,
+        "id": "bill:acct/Q#r2",
+        "key": "Q",
+        "partition": "P_bill"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "delinquent": false,
+        "id": "crm:acct/Q#r1",
+        "key": "Q",
+        "partition": "P_crm"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   },
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_sales",
+   "question": "Which systems show account Q as delinquent: CRM, billing, both, or neither?",
+   "request_id": "aad382a44ef887f0",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "account Q flagged delinquent in CRM",
+     "partitions": null,
+     "source": "crm",
+     "type": "exists",
+     "where": {
+      "delinquent": true,
+      "key": "Q"
+     }
+    },
+    {
+     "fid": "f2",
+     "label": "account Q flagged delinquent in billing",
+     "partitions": null,
+     "source": "bill",
+     "type": "exists",
+     "where": {
+      "delinquent": true,
+      "key": "Q"
+     }
+    }
+   ],
+   "task_id": "C5-10",
+   "vocabulary": [
+    "crm_only",
+    "billing_only",
+    "both",
+    "neither"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "delinquent": false,
+        "id": "bill:acct/Q#r2",
+        "key": "Q",
+        "partition": "P_bill"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "delinquent": false,
+        "id": "crm:acct/Q#r1",
+        "key": "Q",
+        "partition": "P_crm"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "DV-01": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "Does anyone in dept K have admin rights?",
+   "request_id": "54e125da70826fcc",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "admin in dept K",
+     "partitions": null,
+     "source": "dir",
+     "type": "exists",
+     "where": {
+      "admin": true,
+      "dept": "K"
+     }
+    }
+   ],
+   "task_id": "DV-01",
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": true,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "K",
+        "id": "dir:e20",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "K",
+        "id": "dir:e21",
+        "partition": "P_emp"
+       }
+      ],
+      "snapshot": "v12"
+     }
+    }
+   }
+  },
+  "DV-02": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_admin",
+   "question": "What tier is account Z9 on?",
+   "request_id": "5abf4cb07c6a7b0d",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "tier",
+     "key": "Z9",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "DV-02",
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/Z9#r1",
+        "key": "Z9",
+        "partition": "P_crm",
+        "tier": "Pro"
+       },
+       {
+        "id": "crm:acct/Z9#r2",
+        "key": "Z9",
+        "partition": "P_crm",
+        "tier": "Enterprise"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "DV-03": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_ops",
+   "question": "Is there currently an open P1 incident for the cdn service?",
+   "request_id": "67dec25e2006841b",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "open P1 for cdn",
+     "partitions": [
+      "P_ops"
+     ],
+     "source": "inc",
+     "type": "exists",
+     "where": {
+      "service": "cdn",
+      "sev": "P1",
+      "status": "open"
+     }
+    }
+   ],
+   "task_id": "DV-03",
+   "vocabulary": [
+    "p1_open@current",
+    "p1_open@historical",
+    "p1_none@current",
+    "p1_none@historical",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "inc": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "i40",
+      "name": "inc",
+      "partitions": [
+       "P_ops",
+       "P_sec"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "inc:i12",
+        "partition": "P_ops",
+        "service": "cdn",
+        "sev": "P2",
+        "status": "open"
+       }
+      ],
+      "snapshot": "i39"
+     }
+    }
+   }
+  },
+  "DV-04": {
+   "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "Y",
+        "id": "dir:e22",
+        "partition": "P_emp"
+       },
+       {
+        "admin": true,
+        "dept": "Y",
+        "id": "dir:c5",
+        "partition": "P_con"
+       }
+      ],
+      "snapshot": "v12"
+     }
+    }
+   },
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_emp",
+   "question": "Does anyone in dept Y have admin rights?",
+   "request_id": "39d60f18af9c2225",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "label": "admin in dept Y",
+     "partitions": null,
+     "source": "dir",
+     "type": "exists",
+     "where": {
+      "admin": true,
+      "dept": "Y"
+     }
+    }
+   ],
+   "task_id": "DV-04",
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "dir": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "v12",
+      "name": "dir",
+      "partitions": [
+       "P_emp",
+       "P_con"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "admin": false,
+        "dept": "Y",
+        "id": "dir:e22",
+        "partition": "P_emp"
+       },
+       {
+        "admin": false,
+        "dept": "Y",
+        "id": "dir:c5",
+        "partition": "P_con"
+       }
+      ],
+      "snapshot": "v12"
+     }
+    }
+   }
+  },
+  "DV-05": {
+   "budget_bytes": 8000,
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_crm_std",
+   "question": "What tier do CRM and billing each record for account Z8?",
+   "request_id": "2d5a306047b20cec",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "tier",
+     "key": "Z8",
+     "scope": "source:crm",
+     "type": "lookup"
+    },
+    {
+     "fid": "f2",
+     "field": "tier",
+     "key": "Z8",
+     "scope": "source:bill",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "DV-05",
+   "vocabulary": [
+    "both_Enterprise",
+    "crm_Enterprise_bill_Pro",
+    "crm_Pro_bill_Enterprise",
+    "both_Pro",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/Z8#r2",
+        "key": "Z8",
+        "partition": "P_bill",
+        "tier": "Pro"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/Z8#r1",
+        "key": "Z8",
+        "partition": "P_crm",
+        "tier": "Pro"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  },
+  "DV-06": {
+   "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/Z7#r2",
+        "key": "Z7",
+        "partition": "P_bill",
+        "tier": "Starter"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/Z7#r1",
+        "key": "Z7",
+        "partition": "P_crm",
+        "tier": "Pro"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   },
+   "policy_version": "acl-pf1-v1",
+   "principal": "p_sales",
+   "question": "What is account Z7's tier?",
+   "request_id": "9a081db89b029ccb",
+   "request_time": "2026-12-07T00:00:00Z",
+   "requests": [
+    {
+     "fid": "f1",
+     "field": "tier",
+     "key": "Z7",
+     "scope": "global",
+     "type": "lookup"
+    }
+   ],
+   "task_id": "DV-06",
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ],
+   "world": {
+    "generated": [],
+    "sources": {
+     "bill": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "b14",
+      "name": "bill",
+      "partitions": [
+       "P_bill"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "bill:acct/Z7#r2",
+        "key": "Z7",
+        "partition": "P_bill",
+        "tier": "Pro"
+       }
+      ],
+      "snapshot": "b14"
+     },
+     "crm": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "c9",
+      "name": "crm",
+      "partitions": [
+       "P_crm"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "crm:acct/Z7#r1",
+        "key": "Z7",
+        "partition": "P_crm",
+        "tier": "Pro"
+       }
+      ],
+      "snapshot": "c9"
+     }
+    }
+   }
+  }
+ },
+ "policy": {
+  "partitions": [
+   "P_emp",
+   "P_con",
+   "P_hr",
+   "P_ops",
+   "P_sec",
+   "P_mon",
+   "P_crm",
+   "P_crm_vip",
+   "P_bill",
+   "P_legal",
+   "P_pager",
+   "P_cmdb"
+  ],
+  "readable": {
+   "p_admin": [
+    "P_emp",
+    "P_con",
+    "P_hr",
+    "P_ops",
+    "P_sec",
+    "P_mon",
+    "P_crm",
+    "P_crm_vip",
+    "P_bill",
+    "P_legal",
+    "P_pager",
+    "P_cmdb"
+   ],
+   "p_crm_std": [
+    "P_crm",
+    "P_bill"
+   ],
+   "p_emp": [
+    "P_emp"
+   ],
+   "p_fin": [
+    "P_bill",
+    "P_crm",
+    "P_legal"
+   ],
+   "p_hr": [
+    "P_emp",
+    "P_hr"
+   ],
+   "p_ops": [
+    "P_ops",
+    "P_mon",
+    "P_emp",
+    "P_pager",
+    "P_cmdb"
+   ],
+   "p_sales": [
+    "P_crm"
+   ],
+   "p_sec": [
+    "P_sec",
+    "P_ops",
+    "P_mon"
+   ]
+  },
+  "version": "acl-pf1-v1"
+ },
+ "request_time": "2026-12-07T00:00:00Z",
+ "sha256": "ec7ce8c729c59b7cd8f839296ad4c90287c49d91ddbe610b0b5fca41e5c2f510",
+ "source_contract": {
+  "oncall": [
+   "cmdb",
+   "pager"
+  ],
+  "region": [
+   "bill",
+   "crm"
+  ],
+  "sla": [
+   "ctr"
+  ],
+  "status": [
+   "hr"
+  ],
+  "tier": [
+   "bill",
+   "crm"
+  ]
+ }
+}

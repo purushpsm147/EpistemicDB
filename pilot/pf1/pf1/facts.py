@@ -48,7 +48,11 @@ def _contract_note(name, s):
 
 def exists_fact(view, fid, source, label, where, partitions=None):
     s = view["sources"][source]
-    req_parts = list(partitions) if partitions else list(s["visible_partitions"]) + list(s["unreadable_partitions"])
+    all_parts = list(s["visible_partitions"]) + list(s["unreadable_partitions"])
+    if partitions and not set(partitions) <= set(all_parts):
+        raise ValueError(f"request {fid}: partitions outside the static partitions of {source}")
+    req_parts = list(partitions) if partitions else all_parts
+    strict = set(req_parts) != set(all_parts)              # asked region is a strict sub-region of the source
     vis = [p for p in req_parts if p in s["visible_partitions"]]
     hid = [p for p in req_parts if p not in s["visible_partitions"]]
     if not vis:                                            # E3: nothing of the asked region is readable
@@ -73,6 +77,14 @@ def exists_fact(view, fid, source, label, where, partitions=None):
         return dict(base, kind="observation", entailment="derivation_checked", value=True, witnesses=ids,
                     text=f"{label}: yes, witnessed by {', '.join(ids)} as of {source} {s['snapshot']}.",
                     not_covered=notes), store
+    if strict:                                             # negative over a strict sub-region: not representable
+        return {"id": fid, "kind": "unknown", "entailment": "unverified", "scope": {"kind": "unknown"},   # fail closed
+                "freshness": _freshness(source, s), "rule": RULE, "read": "complete",
+                "text": (f"{label}: no match within the asked region (partitions {', '.join(req_parts)}) of {source} "
+                         f"{s['snapshot']}; absence over a sub-region of a source cannot be stated at source, viewer "
+                         f"or world scope."),
+                "not_covered": [f"asked region limited to partitions {', '.join(req_parts)} of {source}"] + notes,
+                "expand": None}, {}
     current = s["snapshot"] == s["current_snapshot"]
     world = s["completeness_contract"] and current and not hid
     where_txt = (f"within partitions this principal can read ({view['policy_version']})" if hid else f"in {source}")
@@ -82,8 +94,11 @@ def exists_fact(view, fid, source, label, where, partitions=None):
                 not_covered=notes), store
 
 
-def lookup_fact(view, fid, field, key, scope_req):
-    required = (scope_req[1],) if scope_req[0] == "source" else SOURCE_CONTRACT[field]
+def lookup_fact(view, fid, field, key, scope_req, contract=None):
+    contract = SOURCE_CONTRACT if contract is None else contract
+    if scope_req[0] == "global" and field not in contract:
+        raise ValueError(f"request {fid}: field {field} has no static source contract")
+    required = (scope_req[1],) if scope_req[0] == "source" else tuple(sorted(contract[field]))
     unreadable = [n for n in required if not view["sources"].get(n, {}).get("readable")]
     if unreadable:                                         # F08c-glob (static contract only)
         return {"id": fid, "kind": "unknown", "entailment": "unverified", "scope": {"kind": "unknown"},
@@ -134,10 +149,15 @@ def generated_facts(view):
             for g in sorted(view["generated"], key=lambda g: g["id"])]
 
 
-def fact_set(view, requests):
+def fact_set(view, requests, contract=None):
     facts, store = [], {}
     for req in requests:
-        f, e = (exists_fact if req[0] == "exists" else lookup_fact if req[0] == "lookup" else None)(view, *req[1:])
+        if req[0] == "exists":
+            f, e = exists_fact(view, *req[1:])
+        elif req[0] == "lookup":
+            f, e = lookup_fact(view, *req[1:], contract=contract)
+        else:
+            raise ValueError(f"unknown request type {req[0]!r}")
         facts.append(f)
         store.update(e)
     facts.extend(generated_facts(view))

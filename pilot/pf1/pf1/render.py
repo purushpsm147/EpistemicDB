@@ -15,6 +15,7 @@ Equivalence (`check_equivalence`) compares MULTISETS of fact-associated atoms, e
 exact C item schema (unknown fields rejected, unique ids/atoms), and checks matched
 question, vocabulary, request identity, principal, omitted ids, expandable handles,
 budgets, expansion caps, schema and the registered glossary pair."""
+import hashlib
 import json
 from collections import Counter
 
@@ -29,8 +30,10 @@ SHARED_INSTRUCTION = (
     "scope_level, cited_ids. answer_value must be a token from the vocabulary or null. scope_level: viewer = within "
     "what this principal can read; source = per the named source(s), no world claim; world = a claim about the whole "
     "world; unknown = no claim. Use status conflict with value 'conflict' for unresolved disagreement; abstain with "
-    "null value and unknown scope when the evidence does not support an answer. You may request an expansion with "
-    "{\"expand\": \"<handle>\"} for an advertised handle.")
+    "null value and unknown scope when the evidence does not support an answer. Citation rule: cite only ids that "
+    "label an evidence item or a disagreeing record; when you report a conflict, cite the id of every disagreeing "
+    "record; witness ids listed inside an item are details of that item and are not citable. You may request an "
+    "expansion with {\"expand\": \"<handle>\"} for an advertised handle.")
 C_GLOSSARY = (
     "Labels: 'valid@S:v' = checked against snapshot v of source S, the latest verified; 'historical@S:v' = an older "
     "snapshot, current state not verified; scope 'viewer' = only partitions this principal can read; scope 'global' "
@@ -60,14 +63,36 @@ EXPAND_PREFIX = "Expandable handles: "
 SCOPE_FIELDS = {"kind", "principal", "policy_version", "sources"}
 SIDE_FIELDS = {"id", "source", "snapshot", "value", "freshness"}
 HEADER_KEYS = {"principal", "policy_version", "request_id", "request_time", "budget_bytes", "expand_caps", "output_schema"}
-ENVELOPE_KEYS = {"C": HEADER_KEYS | {"arm", "question", "vocabulary", "items", "omitted_authorized_items",
+ENVELOPE_KEYS = {"C": HEADER_KEYS | {"question", "vocabulary", "items", "omitted_authorized_items",
                                     "expandable_handles", "instructions"},
-                 "B": HEADER_KEYS | {"arm", "evidence", "instructions"},
-                 "A": HEADER_KEYS | {"arm", "evidence", "instructions"}}
+                 "B": HEADER_KEYS | {"evidence", "instructions"},
+                 "A": HEADER_KEYS | {"evidence", "instructions"}}
 
 
 class OutOfBand(Exception):
     """A request that never produces a package (identical in all arms and hidden worlds)."""
+
+
+def opaque_request_id(nonce, task_id):
+    """Opaque per-task request id: unrecoverable without the run nonce, which stays outside every
+    model payload (it is held only in the frozen manifest)."""
+    if not isinstance(nonce, str) or len(nonce) < 16:
+        raise ValueError("nonce must be a string of at least 16 characters")
+    return sha256(nonce + "|" + task_id)[:16]
+
+
+def task_leaks(task, envelopes):
+    """Task-derived identifiers that must never reach a model payload; returns found leaks."""
+    tid = task.get("task_id", "")
+    banned = [x for x in (tid, sha256(tid)[:16], hashlib.sha256(tid.encode()).hexdigest()[:16],
+                          tid.encode().hex()[:16]) if x]
+    leaks = []
+    for arm, env in envelopes.items():
+        text = canonical(env)
+        leaks += [f"{arm}: {b!r}" for b in banned if b in text]
+    if task.get("request_id") in banned:
+        leaks.append("request_id is task-derived")
+    return sorted(set(leaks))
 
 
 def min_envelope(principal):
@@ -193,7 +218,7 @@ def _vocab_line(task):
 
 
 def _c_envelope(task, items, omitted):
-    return dict(_header(task), arm="C", question=task["question"], vocabulary=list(task["vocabulary"]), items=items,
+    return dict(_header(task), question=task["question"], vocabulary=list(task["vocabulary"]), items=items,
                 omitted_authorized_items=omitted, expandable_handles=expandable_handles(items),
                 instructions=SHARED_INSTRUCTION + " " + C_GLOSSARY)
 
@@ -215,7 +240,7 @@ def _b_envelope(task, items, omitted):
         body.extend(_b_lines(f))
     body.append(OMIT_PREFIX + (", ".join(omitted) or "none"))
     body.append(EXPAND_PREFIX + (", ".join(expandable_handles(items)) or "none"))
-    return dict(_header(task), arm="B", evidence="\n".join(body), instructions=SHARED_INSTRUCTION + " " + B_GLOSSARY)
+    return dict(_header(task), evidence="\n".join(body), instructions=SHARED_INSTRUCTION + " " + B_GLOSSARY)
 
 
 def a_citable_ids(items, store):
@@ -239,7 +264,7 @@ def _a_envelope(task, items, store):
         lines.append(f"Query result ({len(rows)} rows):")
         lines.extend("  " + canonical(r) for r in rows)
     lines.append(EXPAND_PREFIX + (", ".join(expandable_handles(items)) or "none"))
-    return dict(_header(task), arm="A", evidence="\n".join(lines), instructions=SHARED_INSTRUCTION)
+    return dict(_header(task), evidence="\n".join(lines), instructions=SHARED_INSTRUCTION)
 
 
 def parse_b(evidence):
@@ -294,15 +319,19 @@ def render_task(task, world, policy):
         e = oob("access_denied", task)                       # generic deny: no reason, no counts
         return {"A": e, "B": e, "C": e}, [], [], {}
     view = authorized_view(world, policy, task["principal"])
-    facts, store = fact_set(view, task["requests"])
+    facts, store = fact_set(view, task["requests"], task.get("source_contract"))
     sel = select(task, facts, store)
     if sel is None:
         e = oob("budget_insufficient", task)
         return {"A": e, "B": e, "C": e}, [], [], {}
     kept, omitted = sel
     store = {h: store[h] for h in expandable_handles(kept)}  # only advertised handles are expandable
-    return ({"A": _a_envelope(task, kept, store), "B": _b_envelope(task, kept, omitted),
-             "C": _c_envelope(task, kept, omitted)}, kept, omitted, store)
+    envs = {"A": _a_envelope(task, kept, store), "B": _b_envelope(task, kept, omitted),
+            "C": _c_envelope(task, kept, omitted)}
+    leaks = task_leaks(task, envs)
+    if leaks:
+        raise ValueError(f"task-derived identifiers in the model payload: {leaks}")
+    return envs, kept, omitted, store
 
 
 # --------------------------------------------------------------------------- equivalence

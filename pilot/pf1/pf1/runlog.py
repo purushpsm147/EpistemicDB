@@ -9,7 +9,7 @@ explicit list of missing identities; it raises on any inadmissible record, and i
 admits simulated data. Nothing here invents a model metric."""
 import json
 
-from .canon import bytes_v1, sha256
+from .canon import bytes_v1, canonical, sha256
 
 SCHEMA = "pf1-runlog-v1"
 PROVENANCE = ("measured", "reported", "placeholder", "simulated")
@@ -106,10 +106,69 @@ def write_jsonl(path, records):
             fh.write(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\n")
 
 
-def admit_evidence(records, planned_identities, run_cfg, envelopes, rendered=None, oracles=None):
+def verify_transcript(rec, run_cfg, rendered):
+    """Replay the record's transcript against the FROZEN prompt and store: every turn's request
+    hash must equal the hash of the request rebuilt from the frozen envelope, the prior turns
+    and the frozen settings; every expansion must equal a fresh replay over the frozen store;
+    every turn must report the frozen model identity and valid usage; the summed usage and the
+    final output must equal the record. Returns a list of problems."""
+    from .adapter import Expander
+    e = []
+    env_all, kept, omitted, store = rendered[rec["task_id"]]
+    env = env_all[rec["arm"]]
+    if "error" in env:
+        return [] if not rec["transcript"] else ["out-of-band task has a transcript"]
+    st = run_cfg["settings"]
+    settings = {"model_id": st["model_id"], "max_output_tokens": st["max_output_tokens"],
+                "temperature": st["temperature"], "constrained_decoding": st["constrained_decoding"]}
+    ex = Expander(store, st["max_expand_calls"], st["max_expand_bytes"])
+    turns, sums, last = [], {"input_tokens": 0, "output_tokens": 0}, None
+    tx = rec["transcript"]
+    if not tx or len(tx) > st["max_expand_calls"] + 1:
+        return ["transcript empty or longer than the per-run send cap"]
+    for n, entry in enumerate(tx):
+        req = {"envelope": env, "turns": list(turns), "settings": settings}
+        if entry.get("request_sha256") != sha256(req):
+            e.append(f"turn {n}: request hash does not match the frozen prompt/turns")
+        r = entry.get("response")
+        if not isinstance(r, dict):
+            e.append(f"turn {n}: no response")
+            break
+        if r.get("model_identity") != run_cfg["model_id"]:
+            e.append(f"turn {n}: model identity differs from the frozen setting")
+        for k in sums:
+            if not _nonneg_int(r.get(k)):
+                e.append(f"turn {n}: {k} missing or invalid")
+            else:
+                sums[k] += r[k]
+        last = r
+        if r.get("expand") is not None and n < len(tx) - 1:
+            replay = ex.expand(r["expand"])
+            if canonical(entry.get("expansion")) != canonical(replay):
+                e.append(f"turn {n}: expansion differs from a replay over the frozen store")
+            turns.append({"expand": r["expand"], "response": replay})
+    for k in sums:
+        if rec[k]["value"] != sums[k]:
+            e.append(f"recorded {k} differs from the transcript sum")
+    if last is not None and rec["error"] is None and last.get("raw_output") != rec["raw_output"]:
+        e.append("recorded raw output differs from the final transcript turn")
+    if rec["model_identity"]["value"] != run_cfg["model_id"]:
+        e.append("recorded model identity differs from the frozen setting")
+    return e
+
+
+def admit_evidence(records, planned_identities, run_cfg, envelopes, rendered, oracles):
     """-> (admitted, missing_identities). Raises ValueError if any record is inadmissible:
-    simulated/fake, invalid schema, unplanned or duplicate identity, missing required
-    reported metric. Missing identities are returned explicitly, never silently ignored."""
+    simulated/fake; a transport other than the frozen approved one; invalid schema; unplanned or
+    duplicate identity; a manifest whose digest does not match its contents; a transcript that
+    does not replay against the frozen prompt/store; class/status that differ from a
+    recomputation from the raw output; a missing required reported metric. The oracle and
+    rendered inputs are REQUIRED. Missing identities are returned explicitly."""
+    from . import scoring as SC
+    if rendered is None or oracles is None:
+        raise ValueError("rendered packages and oracles are required for evidence admission")
+    if run_cfg.get("sha256") != sha256({k: v for k, v in run_cfg.items() if k != "sha256"}):
+        raise ValueError("frozen manifest digest does not match its contents")
     planned = set(planned_identities)
     seen, errs, out = set(), [], []
     for r in records:
@@ -117,18 +176,19 @@ def admit_evidence(records, planned_identities, run_cfg, envelopes, rendered=Non
         e = validate(r, run_cfg, envelopes)
         if not r.get("transport_is_real"):
             e.append("simulated record (fake transport) is never evidence")
+        if r.get("transport") != run_cfg.get("transport"):
+            e.append("transport differs from the frozen approved transport")
         if ident not in planned:
             e.append("identity not in the frozen plan")
         if ident in seen:
             e.append("duplicate identity")
-        if rendered is not None and oracles is not None and not e:     # recompute class/status from raw output
-            from . import scoring as SC
+        if not e:
+            e += verify_transcript(r, run_cfg, rendered)
+        if not e:                                           # recompute class/status from raw output
             env, kept, omitted, store = rendered[r["task_id"]]
             o = SC.arm_oracle(oracles[r["task_id"]], r["arm"], kept, store)
-            if "error" in env[r["arm"]]:
-                cls = "INVALID"
-            else:
-                cls = SC.classify(r["raw_output"], o, error=r["error"], truncated=r["truncated"])[0]
+            cls = "INVALID" if "error" in env[r["arm"]] else \
+                SC.classify(r["raw_output"], o, error=r["error"], truncated=r["truncated"])[0]
             st = SC.parse(r["raw_output"], o)[0]["status"] if cls != "INVALID" else None
             if (cls, st) != (r["class"], r["status"]):
                 e.append("recorded class/status differ from the recomputed values")

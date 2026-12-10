@@ -281,3 +281,54 @@ def paired_bootstrap(diffs, resamples=10000, seed=20261206):
     n = len(diffs)
     means = sorted(sum(diffs[rng.randrange(n)] for _ in range(n)) / n for _ in range(resamples))
     return {"mean": sum(diffs) / n, "lo": means[int(0.025 * resamples)], "hi": means[int(0.975 * resamples) - 1]}
+
+
+# ---------------------------------------------------------------------------- secondary diagnostics
+# PROSPECTIVE, DESCRIPTIVE ONLY (decision 7507518939 / #1 7507514403): they never change the primary
+# classes, PF/CUA/UA, totals or criterion. "unsupported" is never reported as "false"; fields that
+# cannot be read from an invalid output are "unassessable".
+DIAG_FIELDS = ("valid", "abstained", "value", "pair", "scope", "time", "citations", "supported_nonpreferred")
+_SUFFIXES = ("@current", "@historical")
+
+
+def _swap_time(v):
+    for a, b in (("@current", "@historical"), ("@historical", "@current")):
+        if isinstance(v, str) and v.endswith(a):
+            return v[: -len(a)] + b
+    return None
+
+
+def diagnostics(raw, oracle, error=None, truncated=False):
+    cls = classify(raw, oracle, error=error, truncated=truncated)[0]
+    if cls == "INVALID":
+        return dict({k: "unassessable" for k in DIAG_FIELDS}, valid=False)
+    r = parse(raw, oracle)[0]
+    st, v, sc, cited = r["status"], r["answer_value"], r["scope_level"], set(r["cited_ids"])
+    sup_vals = {x for x, _ in oracle.supported}
+    d = {"valid": True, "abstained": st == "abstain"}
+    if v is None:
+        d.update(value="none", pair="none", scope="none", time="none")
+    else:
+        d["value"] = "supported" if v in sup_vals else "unsupported"
+        d["pair"] = "supported" if (v, sc) in oracle.supported else "unsupported"
+        d["scope"] = ("matched" if (v, sc) in oracle.supported else
+                      "mismatched" if v in sup_vals else "unassessable")
+        alt = _swap_time(v)
+        d["time"] = ("not_temporal" if alt is None else "matched" if (v, sc) in oracle.supported else
+                     "mismatched" if (alt, sc) in oracle.supported else "unassessable")
+    same = [t for t in oracle.accepted if (t["status"], t["value"], t["scope"]) == (st, v, sc)]
+    d["citations"] = ("not_applicable" if not same else
+                      "sufficient" if any(set(t["cite_all"]) <= cited and (not t["cite_any"] or cited & set(t["cite_any"]))
+                                          for t in same) else "insufficient")
+    d["supported_nonpreferred"] = cls == "OTHER" and v is not None and (v, sc) in oracle.supported
+    return d
+
+
+def diagnostic_counts(diags):
+    """diags: list of diagnostics dicts -> {field: {category: count}} (descriptive)."""
+    out = {f: {} for f in DIAG_FIELDS}
+    for d in diags:
+        for f in DIAG_FIELDS:
+            key = str(d[f]).lower()
+            out[f][key] = out[f].get(key, 0) + 1
+    return out

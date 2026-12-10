@@ -10,7 +10,7 @@ It is **not an evaluation**:
 Commands, run from `pilot/pf1`:
 
 ```
-python3 -m unittest discover -s tests -v                # 51 tests
+python3 -m unittest discover -s tests -v                # 58 tests
 python3 -m pf1.cli check [--manifest PATH]              # readiness checks; exit 0 only if all pass
 python3 -m pf1.cli check --package PATH                 # frozen-design check of a whole case package
 python3 -m pf1.cli fake-run --out DIR [--k 3]           # full pipeline with the FAKE transport; labelled simulated
@@ -97,6 +97,34 @@ python3 -m pf1.cli fake-run --out DIR [--k 3]           # full pipeline with the
    - Expansion content must equal the fact's own records.
    - F03b: a truncated read is `unknown` even when matching rows were seen. A lookup with any truncated required read is `unknown`.
 5. **Case package.** `cases.validate_package` enforces the frozen design: 50 tasks, 5 categories × 10, 4 answerable per category, at least 2 tempting cases per category, 6 disjoint dev tasks, and an S1 set of 10 with 2 per category and 4 answerable, plus the hash. Rendering RES-02's fixtures awaits their schema; nothing was invented.
+
+## Independent preparation (decision 7592231724; toy/dev scaffold only, no #16 fixture integration yet)
+This pass adds the six corrections already assigned for the final integration, a loader for RES-02's fixture format and the secondary diagnostics.
+- **Send cap.** At most `max_expand_calls + 1` = 3 attempted sends per run. An expansion request on the final allowed send ends the run as a runtime error, with no expansion and no 4th send. Repeated denied (`not_available`) expansions consume the call budget; this is tested.
+- **Full-manifest binding.** `verify_binding` requires the complete canonical manifest to equal the one recomputed from the actual inputs, including the approved transport name, and requires the manifest digest to equal the digest of its own contents. Editing any field while keeping a stale digest fails; this is tested.
+- **Evidence admission.**
+  - The rendered packages and oracles are required.
+  - `verify_transcript` replays every turn against the frozen prompt, the prior turns and the frozen settings: the request hashes, a fresh expansion replay over the frozen store, the frozen model identity and valid usage on every turn, the usage sums, and the final raw output.
+  - Class and status are recomputed from the raw output. The transport must be the frozen approved one.
+  - Tests cover forged hashes, outputs, model identities, expansions and transports.
+- **Strict-subset negative scope.**
+  - A negative read over a strict sub-region (explicit partitions narrower than the source) fails closed: kind `unknown`, scope `unknown`, with the requested region kept in `not_covered`.
+  - There is no whole-source or world absence from a sub-region, even with a completeness contract.
+  - Positive witnesses inside the asked region stay observations.
+  - Partitions outside the source are rejected.
+- **Shared citation rule.** One rule sits in the shared instruction of every arm: cite only item or disagreeing-record ids, cite every disagreeing record in a conflict, and treat witness ids inside an item as non-citable.
+- **No task-derived identifiers in model payloads.**
+  - Envelopes no longer carry an `arm` field.
+  - The transport payload is exactly `{envelope, turns, settings}`. Task, arm and repeat routing travels as a separate correlation argument.
+  - `request_id` is `opaque_request_id(run_nonce, task_id)`, and the nonce stays outside model context.
+  - `render_task` refuses any envelope that contains the task id, or a `request_id` derived from it.
+  - A test inspects every sent payload, including expansion turns.
+- **Loader.** `cases.load_fixtures(doc, nonce)` reads RES-02's fixture format strictly: policy, source contract, requests and worlds, including `paired_world`. It replaces each pinned `request_id` with an opaque one. It is tested only on an invented toy document.
+- **Secondary diagnostics (prospective, descriptive).**
+  - `scoring.diagnostics` covers validity, abstention, value, pair, scope, time, citation sufficiency and supported-but-nonpreferred answers.
+  - Invalid outputs are `unassessable`, and "unsupported" is never reported as "false".
+  - `orchestrator.diagnostic_summary` discloses the B−C INVALID gap as a formatting-only effect.
+  - Primary scoring is unchanged; a test confirms this.
 
 ## Offline cost and call assumptions (no route authorized; nothing measured on a model)
 - **Call ceilings:** per run, 1 call plus at most 2 expansions, so 3 calls. That gives S0 = 27, S1 = 270 and S2 = 1,350 calls (PF1 plan §8).

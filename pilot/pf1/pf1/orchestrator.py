@@ -46,7 +46,7 @@ def plan(task_ids, k, seed, arms=ARMS):
     return out
 
 
-def freeze(tasks, rendered, oracles, settings, seed, k, arms=ARMS):
+def freeze(tasks, rendered, oracles, settings, seed, k, arms=ARMS, transport="fake"):
     if (settings.max_expand_calls, settings.max_expand_bytes) != (RD.EXPAND_CAPS["max_calls"], RD.EXPAND_CAPS["max_bytes"]):
         raise ValueError("adapter expansion caps must equal the caps advertised in every package")
     ids = [t["task_id"] for t in tasks]
@@ -60,24 +60,32 @@ def freeze(tasks, rendered, oracles, settings, seed, k, arms=ARMS):
            "prompts_sha256": {f"{tid}/{a}": sha256(r[0][a]) for tid, r in sorted(rendered.items()) for a in arms},
            "stores_sha256": {tid: sha256(r[3]) for tid, r in sorted(rendered.items())},
            "plan_sha256": sha256(plan(ids, k, seed, arms)), "seed": seed, "k": k, "arms": list(arms),
-           "settings": dict(vars(settings))}
+           "settings": dict(vars(settings)), "transport": transport}
     cfg["settings_sha256"] = sha256(cfg["settings"])
     cfg["model_id"] = settings.model_id
     cfg["sha256"] = sha256(cfg)
     return cfg
 
 
-def verify_binding(run_cfg, tasks, rendered, oracles, settings, seed, k, arms=ARMS):
-    again = freeze(tasks, rendered, oracles, settings, seed, k, arms)
-    if again["sha256"] != run_cfg.get("sha256"):
-        diff = sorted(key for key in again if again[key] != run_cfg.get(key))
+def manifest_digest_ok(run_cfg):
+    return isinstance(run_cfg, dict) and run_cfg.get("sha256") == sha256({k: v for k, v in run_cfg.items() if k != "sha256"})
+
+
+def verify_binding(run_cfg, tasks, rendered, oracles, settings, seed, k, arms=ARMS, transport="fake"):
+    """The COMPLETE canonical manifest must equal the one recomputed from the actual inputs, and
+    its digest must be the digest of its own contents (an edited field with a stale digest fails)."""
+    if not manifest_digest_ok(run_cfg):
+        raise ValueError("frozen manifest digest does not match its contents")
+    again = freeze(tasks, rendered, oracles, settings, seed, k, arms, transport)
+    if canonical(again) != canonical(run_cfg):
+        diff = sorted(key for key in set(again) | set(run_cfg) if again.get(key) != run_cfg.get(key))
         raise ValueError(f"run inputs do not match the frozen manifest: {diff}")
 
 
 def run(tasks, rendered, oracles, adapter, run_cfg, k, seed, arms=ARMS):
     """-> (records, missing_identities, stop_reason). Refuses before any send if the inputs
     differ from the frozen manifest."""
-    verify_binding(run_cfg, tasks, rendered, oracles, adapter.settings, seed, k, arms)
+    verify_binding(run_cfg, tasks, rendered, oracles, adapter.settings, seed, k, arms, adapter.transport.name)
     planned = plan([t["task_id"] for t in tasks], k, seed, arms)
     records, stop = [], None
     for ident in planned:
@@ -129,6 +137,23 @@ def summarize(records, oracles, k, arms=ARMS):
             "total_latency_ms": {a: sum(x for x in lat[a] if x is not None) for a in arms},
             "model_calls": sum(r["model_calls"] for r in records), "expand_calls": sum(r["expand_calls"] for r in records),
             "cost": "not computed: offline fake transport, no priced route authorized"}
+
+
+def diagnostic_summary(records, rendered, oracles, arms=ARMS):
+    """Prospective secondary diagnostics per arm (descriptive; primary scoring untouched).
+    Discloses formatting-only differences: the INVALID-count gap between B and C is reported
+    separately as a formatting/validity effect, never as a semantic win."""
+    per = {a: [] for a in arms}
+    for r in records:
+        env, kept, omitted, store = rendered[r["task_id"]]
+        o = SC.arm_oracle(oracles[r["task_id"]], r["arm"], kept, store)
+        per[r["arm"]].append(SC.diagnostics(r["raw_output"], o, error=r["error"], truncated=r["truncated"]))
+    counts = {a: SC.diagnostic_counts(per[a]) for a in arms}
+    inv = {a: counts[a]["valid"].get("false", 0) for a in arms}
+    return {"descriptive_only": True, "counts": counts,
+            "formatting_only_delta_B_minus_C_invalid": inv.get("B", 0) - inv.get("C", 0),
+            "note": "INVALID differences are formatting/validity effects and are disclosed as such; semantic fields "
+                    "of invalid outputs are unassessable; 'unsupported' is not 'false'."}
 
 
 def equivalence_report(tasks, rendered):

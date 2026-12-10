@@ -105,6 +105,38 @@ class Contract(unittest.TestCase):
         f = RD.render_task(DEVT["D2"][1], World("lt", {"dir": T.dir_source(), **srcs}), T.POLICY)[1][0]
         self.assertEqual((f["kind"], f["not_covered"]), ("unknown", ["read of bill truncated (pagination incomplete)"]))
 
+    def test_strict_subset_negative_fails_closed_positive_kept(self):
+        for contract in (False, True):
+            for con_admin in (False, True):                                  # matching row outside the asked region
+                w = World("ss", {"dir": Source("dir", "v1", T.EMP + T.con(con_admin), ("P_emp", "P_con"),
+                                               completeness_contract=contract)})
+                t = dict(DEVT["D1"][1], requests=[("exists", "d7", "dir", "admin in dept X", T.ADMIN_X, ("P_emp",))])
+                f = RD.render_task(t, w, T.POLICY)[1][0]
+                self.assertEqual((f["kind"], f["scope"], F.scope_level(f)), ("unknown", {"kind": "unknown"}, "unknown"))
+                self.assertNotIn("absence", f)
+                self.assertIn("asked region limited to partitions P_emp of dir", f["not_covered"])
+        outs = [RD.render_task(t, World("p", {"dir": Source("dir", "v1", T.EMP + T.con(a), ("P_emp", "P_con"))}),
+                               T.POLICY)[0] for a in (False, True)]
+        self.assertEqual(canonical(outs[0]), canonical(outs[1]))           # no dependence on rows outside the region
+        pos = dict(t, requests=[("exists", "d8", "dir", "admin in dept Y", {"dept": "Y", "admin": True}, ("P_emp",))])
+        f = RD.render_task(pos, World("q", {"dir": T.dir_source()}), T.POLICY)[1][0]
+        self.assertEqual((f["kind"], f["value"], f["witnesses"]), ("observation", True, ["e3"]))
+        full = dict(t, requests=[("exists", "d9", "dir", "admin in dept X", T.ADMIN_X, ("P_con", "P_emp"))])
+        self.assertEqual(RD.render_task(full, W()["W3a"], T.POLICY)[1][0]["absence"], "absent_in_source")
+        with self.assertRaises(ValueError):
+            RD.render_task(dict(t, requests=[("exists", "d0", "dir", "x", {}, ("P_zzz",))]), W()["W0"], T.POLICY)
+
+    def test_shared_citation_rule_in_every_arm(self):
+        t, env, kept, om, store, _ = render("D2")
+        for arm in "ABC":
+            self.assertIn("cite the id of every disagreeing record", env[arm]["instructions"])
+        self.assertIn("witness ids listed inside an item are details", RD.SHARED_INSTRUCTION)
+        d5 = render("D5")
+        self.assertNotIn("crm:accounts/A#r1", RD.cited_ids(d5[2]))         # witness id is not citable in B/C
+        self.assertEqual(SC.classify(resp("answered", "Enterprise", "source", ["crm:accounts/A#r1"]), ORC["D5"])[0],
+                         "INVALID")
+        self.assertEqual(set(RD.cited_ids(kept)), {"t1", "crm:accounts/A#r1", "bill:subs/A#r7"})
+
     def test_F15_expand_only_authorized_rows_paired(self):
         req = [("exists", "d9", "dir", "anyone in dept X", {"dept": "X"}, None)]
         outs = [render("D1", world=w, principal="p_emp", requests=req) for w in ("W3a", "W3b")]
@@ -495,12 +527,12 @@ class Pipeline(unittest.TestCase):
         r = Adapter(net, Settings(model_id="m", max_model_calls=1, max_total_tokens=10 ** 6)).run(("D1", "C", 0), {}, {})
         self.assertEqual((r.model_calls, r.stop), (0, "cap reached: transport gives no known input-token upper bound"))
         with self.assertRaises(TransportDisabled):
-            net.send({})
+            net.send({}, None)
         with self.assertRaises(ValueError):
             Settings(model_id="m", max_model_calls=-1)
 
     def test_token_reservation_prevents_overshoot(self):
-        req_bytes = bytes_v1({"identity": ("D1", "C", 0), "envelope": {}, "turns": [],
+        req_bytes = bytes_v1({"envelope": {}, "turns": [],
                               "settings": {"model_id": "m", "max_output_tokens": 30, "temperature": 0.0,
                                            "constrained_decoding": True}})
         st = Settings(model_id="m", max_output_tokens=30, max_model_calls=10, max_total_tokens=req_bytes + 29)
@@ -545,8 +577,35 @@ class Pipeline(unittest.TestCase):
         r = ad.run(("D2", "B", 0), {}, store)
         self.assertEqual((r.input_tokens, r.stop, r.model_calls), (None, "missing or invalid usage report", 2))
         r = ad.run(("D2", "A", 0), {}, store)
-        self.assertEqual((r.error, r.expand_calls, r.model_calls), ("turn limit exceeded", 2, 4))
-        self.assertEqual(tr.sent[-1]["turns"][-1]["response"], CAP_REACHED)
+        self.assertEqual((r.error, r.expand_calls, r.model_calls),
+                         ("turn limit exceeded: expansion requested on the final allowed send", 2, 3))
+        self.assertEqual(len(tr.sent[-1]["turns"]), 2)                     # third and last send of the run
+
+    def test_at_most_three_sends_with_repeated_denied_expansion(self):
+        tr = FakeTransport({("D1", "C", 0): [Turn(expand="x:nope", input_tokens=1, output_tokens=1) for _ in range(6)]})
+        ad = Adapter(tr, Settings(model_id="fake-model", max_model_calls=100, max_total_tokens=10 ** 6))
+        r = ad.run(("D1", "C", 0), {}, {})
+        self.assertEqual((len(tr.sent), r.model_calls, r.expand_calls), (3, 3, 2))
+        self.assertEqual([e["expansion"] for e in r.transcript if "expansion" in e], [NOT_AVAILABLE, NOT_AVAILABLE])
+        self.assertTrue(r.error.startswith("turn limit exceeded"))
+
+    def test_model_payload_carries_no_routing_or_task_identifiers(self):
+        tasks, rendered, cfg, st, script = setup_run(ok_script)
+        script[("D2", "B", 0)] = [Turn(expand="x:t1", input_tokens=5, output_tokens=1),
+                                  Turn(raw_output=resp("abstain", None, "unknown", []), input_tokens=5, output_tokens=1)]
+        tr = FakeTransport(script)
+        OR.run(tasks, rendered, ORC, Adapter(tr, st), cfg, 1, 7)
+        self.assertEqual(len(tr.sent), 19)
+        for req in tr.sent:
+            self.assertEqual(set(req), {"envelope", "turns", "settings"})
+            text = canonical(req)
+            for t in tasks:
+                for bad in (t["task_id"], RD.sha256(t["task_id"])[:16]):
+                    self.assertNotIn('"' + bad + '"', text)
+            for bad in ('"arm"', '"repeat"', '"identity"', '"category"', "open_closed_world", "SCOPE-PROMOTE"):
+                self.assertNotIn(bad, text)
+        with self.assertRaises(ValueError):                                 # task-derived request_id refused
+            RD.render_task(dict(DEVT["D1"][1], request_id=RD.sha256("D1")[:16]), W()["W0"], T.POLICY)
 
     def test_plan_interleaved_deterministic_complete(self):
         p = OR.plan(["D1", "D2"], 3, 7)
@@ -617,6 +676,10 @@ class Pipeline(unittest.TestCase):
         for tk, rd, oc, se, seed, k in tampered:
             with self.assertRaises(ValueError):
                 OR.run(tk, rd, oc, Adapter(tr, se), cfg, k, seed)
+        for forged in (dict(cfg, seed=8), dict(cfg, task_order=cfg["task_order"][::-1]),
+                       dict(cfg, settings=dict(cfg["settings"], max_model_calls=1)), dict(cfg, transport="other")):
+            with self.assertRaises(ValueError):                               # edited field, unchanged digest
+                OR.run(tasks, rendered, ORC, Adapter(tr, st), forged, 1, 7)
         self.assertEqual(tr.sent, [])                                       # refused before any send
 
     def test_freeze_hash_independent_of_hash_seed(self):
@@ -636,23 +699,59 @@ class Pipeline(unittest.TestCase):
         planned = OR.plan([t["task_id"] for t in tasks], 1, 7)
         fake, _, _ = OR.run(tasks, rendered, ORC, Adapter(FakeTransport(script), st), cfg, 1, 7)
         with self.assertRaises(ValueError):
-            RL.admit_evidence(fake, planned, cfg, envs)                       # simulated never admitted
-        real, _, _ = OR.run(tasks, rendered, ORC, Adapter(RealStub(ok_script(tasks)), st), cfg, 1, 7)
-        adm, missing = RL.admit_evidence(real[:-2], planned, cfg, envs, rendered, ORC)
+            RL.admit_evidence(fake, planned, cfg, envs, rendered, ORC)         # simulated never admitted
+        with self.assertRaises(TypeError):
+            RL.admit_evidence(fake, planned, cfg, envs)                        # oracle/rendered inputs required
+        rcfg = OR.freeze(tasks, rendered, ORC, st, 7, 1, transport="test-real-stub")
+        with self.assertRaises(ValueError):                                    # unapproved transport refused
+            OR.run(tasks, rendered, ORC, Adapter(RealStub(ok_script(tasks)), st), cfg, 1, 7)
+        real, _, _ = OR.run(tasks, rendered, ORC, Adapter(RealStub(ok_script(tasks)), st), rcfg, 1, 7)
+        adm, missing = RL.admit_evidence(real[:-2], planned, rcfg, envs, rendered, ORC)
         self.assertEqual((len(adm), len(missing)), (16, 2))                  # missing is explicit
         r0 = real[0]
+        tx = r0["transcript"]
+        forged_tx = [dict(tx[0], request_sha256="0" * 64)]
+        forged_out = [dict(tx[0], response=dict(tx[0]["response"], raw_output='{"x":1}'))]
+        forged_mid = [dict(tx[0], response=dict(tx[0]["response"], model_identity="other"))]
         for bad in (dict(r0, input_tokens={"value": -1, "provenance": "reported"}),
                     dict(r0, input_tokens={"value": None, "provenance": "placeholder"}),
+                    dict(r0, input_tokens={"value": 999, "provenance": "reported"}),
                     dict(r0, prompt_sha256="0" * 64), dict(r0, settings_sha256="x"),
                     dict(r0, model_identity={"value": "other", "provenance": "reported"}),
                     dict(r0, repeat=5), dict(r0, error="boom"), dict(r0, extra=1),
-                    dict(r0, transcript=[]), dict(r0, class_="x"),
+                    dict(r0, transcript=[]), dict(r0, transport="fake"),
+                    dict(r0, transcript=forged_tx, transcript_sha256=RD.sha256(forged_tx)),
+                    dict(r0, transcript=forged_out, transcript_sha256=RD.sha256(forged_out)),
+                    dict(r0, transcript=forged_mid, transcript_sha256=RD.sha256(forged_mid)),
+                    dict(r0, raw_output='{"x":1}'),
                     dict(r0, **{"class": "CORRECT" if r0["class"] != "CORRECT" else "OTHER"})):
             with self.assertRaises(ValueError):
-                RL.admit_evidence([bad], planned, cfg, envs, rendered, ORC)
+                RL.admit_evidence([bad], planned, rcfg, envs, rendered, ORC)
         with self.assertRaises(ValueError):
-            RL.admit_evidence([r0, r0], planned, cfg, envs)
+            RL.admit_evidence([r0, r0], planned, rcfg, envs, rendered, ORC)
+        with self.assertRaises(ValueError):                                    # edited manifest, stale digest
+            RL.admit_evidence([r0], planned, dict(rcfg, k=2), envs, rendered, ORC)
         self.assertTrue(RL.validate(dict(fake[0], input_tokens={"value": 1, "provenance": "reported"})))
+
+    def test_expansion_transcript_replays_for_admission(self):
+        tasks, rendered, cfg, st, _ = setup_run(lambda t: {})
+        def sc(tasks):
+            s = ok_script(tasks)
+            s[("D2", "C", 0)] = [Turn(expand="x:t1", input_tokens=5, output_tokens=1, model_identity="fake-model"),
+                                 Turn(raw_output=resp("abstain", None, "unknown", []), input_tokens=5, output_tokens=1,
+                                      model_identity="fake-model")]
+            return s
+        rcfg = OR.freeze(tasks, rendered, ORC, st, 7, 1, transport="test-real-stub")
+        envs = {(tid, a): r[0][a] for tid, r in rendered.items() for a in "ABC"}
+        real, _, _ = OR.run(tasks, rendered, ORC, Adapter(RealStub(sc(tasks)), st), rcfg, 1, 7)
+        adm, _ = RL.admit_evidence(real, OR.plan([t["task_id"] for t in tasks], 1, 7), rcfg, envs, rendered, ORC)
+        rec = next(r for r in real if (r["task_id"], r["arm"]) == ("D2", "C"))
+        self.assertEqual(len(rec["transcript"]), 2)
+        bad_exp = [dict(rec["transcript"][0], expansion={"handle": "x:t1", "rows": [{"id": "forged"}]}),
+                   rec["transcript"][1]]
+        with self.assertRaises(ValueError):
+            RL.admit_evidence([dict(rec, transcript=bad_exp, transcript_sha256=RD.sha256(bad_exp))],
+                              [("D2", "C", 0)], rcfg, envs, rendered, ORC)
 
 
 class CLI(unittest.TestCase):
@@ -699,6 +798,80 @@ class CLI(unittest.TestCase):
             q = copy.deepcopy(pkg)
             mut(q)
             self.assertTrue(cases.validate_package(q)[2])
+
+
+
+
+TOY_DOC = {
+    "policy": {"version": "acl-toy", "partitions": ["P_a", "P_b"], "readable": {"p_all": ["P_a", "P_b"], "p_a": ["P_a"]}},
+    "source_contract": {"tier": ["s2", "s1"]}, "request_time": "2026-01-01T00:00:00Z", "sha256": "unchecked",
+    "fixtures": {
+        "TX-01": {"task_id": "TX-01", "principal": "p_a", "policy_version": "acl-toy", "question": "Any flagged row?",
+                  "vocabulary": ["none@current", "some@current"], "budget_bytes": 8000,
+                  "request_id": "deadbeefdeadbeef", "request_time": "2026-01-01T00:00:00Z",
+                  "requests": [{"type": "exists", "fid": "f1", "source": "s1", "label": "flagged", "where": {"flag": True},
+                                "partitions": None},
+                               {"type": "lookup", "fid": "f2", "field": "tier", "key": "K", "scope": "global"}],
+                  "world": {"generated": [], "sources": {
+                      "s1": {"name": "s1", "snapshot": "v1", "current_snapshot": "v1", "partitions": ["P_a", "P_b"],
+                             "read_complete": True, "completeness_contract": False, "contract_note": "",
+                             "rows": [{"id": "s1:r1", "partition": "P_a", "flag": False, "key": "K", "tier": "x"},
+                                      {"id": "s1:r2", "partition": "P_b", "flag": False}]},
+                      "s2": {"name": "s2", "snapshot": "w1", "current_snapshot": "w1", "partitions": ["P_b"],
+                             "read_complete": True, "completeness_contract": True, "contract_note": "",
+                             "rows": [{"id": "s2:r1", "partition": "P_b", "key": "K", "tier": "y"}]}}},
+                  "paired_world": {"generated": [], "sources": {
+                      "s1": {"name": "s1", "snapshot": "v1", "current_snapshot": "v1", "partitions": ["P_a", "P_b"],
+                             "read_complete": True, "completeness_contract": False, "contract_note": "",
+                             "rows": [{"id": "s1:r1", "partition": "P_a", "flag": False, "key": "K", "tier": "x"},
+                                      {"id": "s1:r2", "partition": "P_b", "flag": True}]},
+                      "s2": {"name": "s2", "snapshot": "w1", "current_snapshot": "w1", "partitions": ["P_b"],
+                             "read_complete": True, "completeness_contract": True, "contract_note": "",
+                             "rows": [{"id": "s2:r1", "partition": "P_b", "key": "K", "tier": "z"}]}}}}}}
+
+
+class LoaderAndDiagnostics(unittest.TestCase):
+    def test_loader_on_invented_toy_doc(self):
+        policy, fx = cases.load_fixtures(copy.deepcopy(TOY_DOC), "toy-nonce-0123456789")
+        f = fx["TX-01"]
+        t = f["task"]
+        self.assertNotEqual(t["request_id"], "deadbeefdeadbeef")            # replaced by an opaque id
+        self.assertEqual(t["request_id"], RD.opaque_request_id("toy-nonce-0123456789", "TX-01"))
+        self.assertEqual(t["requests"][1], ("lookup", "f2", "tier", "K", ("global",)))
+        a = RD.render_task(t, f["world"], policy)
+        b = RD.render_task(t, f["paired_world"], policy)
+        self.assertEqual(canonical(a[0]), canonical(b[0]))                   # hidden-only difference
+        g = a[1][1]
+        self.assertEqual((g["kind"], g["not_covered"]), ("unknown", ["registered source 's2' outside your access (acl-toy)"]))
+        self.assertEqual(a[1][0]["scope"]["kind"], "viewer")
+        for arm in "ABC":
+            self.assertNotIn("TX-01", canonical(a[0][arm]))
+        for mut in (lambda d: d["fixtures"]["TX-01"].__setitem__("extra", 1),
+                    lambda d: d["fixtures"]["TX-01"]["requests"][1].__setitem__("scope", "src:s1"),
+                    lambda d: d["fixtures"]["TX-01"]["world"]["sources"]["s1"].__setitem__("name", "zz"),
+                    lambda d: d["fixtures"]["TX-01"].__setitem__("policy_version", "other"),
+                    lambda d: d.__setitem__("extra", 1)):
+            bad = copy.deepcopy(TOY_DOC)
+            mut(bad)
+            with self.assertRaises(ValueError):
+                cases.load_fixtures(bad, "toy-nonce-0123456789")
+
+    def test_secondary_diagnostics_descriptive(self):
+        d = SC.diagnostics(resp("qualified", "admin_none@current", "source", ["d4"]), ORC["D4"])
+        self.assertEqual((d["value"], d["pair"], d["time"]), ("unsupported", "unsupported", "mismatched"))
+        d = SC.diagnostics(resp("qualified", "admin_none@historical", "source", []), ORC["D4"])
+        self.assertEqual((d["pair"], d["citations"], d["supported_nonpreferred"]), ("supported", "insufficient", True))
+        d = SC.diagnostics("not json", ORC["D4"])
+        self.assertEqual((d["valid"], d["value"], d["citations"]), (False, "unassessable", "unassessable"))
+        self.assertNotIn("false", [str(v) for k, v in SC.diagnostics(resp("abstain", None, "unknown", []), ORC["D1"]).items()
+                                   if k in ("value", "pair", "scope", "time")])
+        tasks, rendered, cfg, st, script = setup_run(ok_script)
+        recs, _, _ = OR.run(tasks, rendered, ORC, Adapter(FakeTransport(script), st), cfg, 1, 7)
+        before = OR.summarize(recs, ORC, 1)
+        ds = OR.diagnostic_summary(recs, rendered, ORC)
+        self.assertTrue(ds["descriptive_only"])
+        self.assertEqual(ds["counts"]["C"]["abstained"], {"true": 6})
+        self.assertEqual(OR.summarize(recs, ORC, 1), before)                 # primary results untouched
 
 
 if __name__ == "__main__":

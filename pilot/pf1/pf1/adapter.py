@@ -2,7 +2,7 @@
 transport exists; the network transport is a refusing stub. No credentials, no network.
 
 Protocol: one run = one stateless conversation for one (task, arm, repeat). The transport
-receives {"identity", "envelope", "turns", "settings"} and returns a Turn: an expansion
+receives {"envelope", "turns", "settings"} (plus an out-of-payload correlation) and returns a Turn: an expansion
 request {"expand": handle} or a final raw text, plus reported usage.
 
 Caps, enforced at the boundary BEFORE every send (reservation, not after-the-fact):
@@ -15,7 +15,10 @@ Caps, enforced at the boundary BEFORE every send (reservation, not after-the-fac
     reservation is charged when usage is missing);
   * attempted calls are counted even when the transport raises; the partial run (turns,
     expansions, usage so far) is always returned with `stop` set, never discarded;
-  * per-run expansion caps and a turn limit as before.
+  * per-run expansion caps; at most max_expand_calls + 1 sends per run (3 by default): an
+    expansion request on the last allowed send ends the run as a runtime error, never a 4th send;
+  * the model payload is {envelope, turns, settings} only: task/arm/repeat routing travels as a
+    separate `correlation` argument that is never serialized into the payload.
 Metrics from a non-real transport carry provenance "simulated" (runlog)."""
 import time
 from dataclasses import dataclass, field
@@ -72,7 +75,9 @@ class Transport:
         """Conservative upper bound on the request's input tokens, or None if unknown."""
         return None
 
-    def send(self, request):
+    def send(self, request, correlation):
+        """`request` is the exact model payload; `correlation` is offline routing that is NOT
+        part of the payload and must never be serialized into model messages."""
         raise NotImplementedError
 
 
@@ -81,7 +86,7 @@ class NetworkTransport(Transport):
     is_real = True
     name = "network-disabled"
 
-    def send(self, request):
+    def send(self, request, correlation):
         raise TransportDisabled("no inference route is authorized (Order 010); network transport disabled")
 
 
@@ -101,9 +106,9 @@ class FakeTransport(Transport):
     def estimate_input_tokens(self, request):
         return bytes_v1(request)
 
-    def send(self, request):
+    def send(self, request, correlation):
         self.sent.append(request)
-        key = request["identity"]
+        key = correlation
         if key in self.raise_on:
             raise RuntimeError("simulated transport failure")
         turns = self.script.get(key)
@@ -180,8 +185,9 @@ class Adapter:
         res, turns = RunResult(), []
         sums = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
         t0 = time.monotonic()
-        for _ in range(s.max_expand_calls + 2):
-            req = {"identity": identity, "envelope": envelope, "turns": list(turns),
+        last = s.max_expand_calls
+        for send_no in range(s.max_expand_calls + 1):                  # at most max_expand_calls + 1 sends per run
+            req = {"envelope": envelope, "turns": list(turns),
                    "settings": {"model_id": s.model_id, "max_output_tokens": s.max_output_tokens,
                                 "temperature": s.temperature, "constrained_decoding": s.constrained_decoding}}
             try:
@@ -193,7 +199,7 @@ class Adapter:
             res.model_calls += 1
             entry = {"request_sha256": sha256(req)}
             try:
-                t = self.transport.send(req)
+                t = self.transport.send(req, identity)
             except Exception as e:                                # noqa: BLE001 - recorded, stage stops
                 self.total_tokens += need
                 entry["exception"] = f"{type(e).__name__}: {e}"
@@ -228,6 +234,10 @@ class Adapter:
                 res.transcript.append(entry)
                 res.error = t.error
                 break
+            if t.expand is not None and send_no == last:            # no expansion and no further send
+                res.transcript.append(entry)
+                res.error = "turn limit exceeded: expansion requested on the final allowed send"
+                break
             if t.expand is not None:
                 out = ex.expand(t.expand)
                 entry["expansion"] = out
@@ -237,8 +247,6 @@ class Adapter:
             res.transcript.append(entry)
             res.raw_output, res.truncated = t.raw_output, t.truncated
             break
-        else:
-            res.error = "turn limit exceeded"
         res.latency_ms = int((time.monotonic() - t0) * 1000)
         res.input_tokens, res.output_tokens, res.cached_tokens = sums["input_tokens"], sums["output_tokens"], sums["cached_tokens"]
         res.expand_calls, res.expand_bytes = ex.calls, ex.bytes

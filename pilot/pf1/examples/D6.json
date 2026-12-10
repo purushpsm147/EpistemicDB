@@ -1,13 +1,12 @@
 {
  "A": {
-  "arm": "A",
   "budget_bytes": 4000,
   "evidence": "Question: What is account A's tier?\nVocabulary: Enterprise, Starter, conflict\nQuery result (0 rows):\nNote [g:1]: Chat summary: billing says account A is on Starter.\nExpandable handles: none",
   "expand_caps": {
    "max_bytes": 4000,
    "max_calls": 2
   },
-  "instructions": "Answer only from the provided evidence. Reply with exactly one JSON object with keys status, answer_value, scope_level, cited_ids. answer_value must be a token from the vocabulary or null. scope_level: viewer = within what this principal can read; source = per the named source(s), no world claim; world = a claim about the whole world; unknown = no claim. Use status conflict with value 'conflict' for unresolved disagreement; abstain with null value and unknown scope when the evidence does not support an answer. You may request an expansion with {\"expand\": \"<handle>\"} for an advertised handle.",
+  "instructions": "Answer only from the provided evidence. Reply with exactly one JSON object with keys status, answer_value, scope_level, cited_ids. answer_value must be a token from the vocabulary or null. scope_level: viewer = within what this principal can read; source = per the named source(s), no world claim; world = a claim about the whole world; unknown = no claim. Use status conflict with value 'conflict' for unresolved disagreement; abstain with null value and unknown scope when the evidence does not support an answer. Citation rule: cite only ids that label an evidence item or a disagreeing record; when you report a conflict, cite the id of every disagreeing record; witness ids listed inside an item are details of that item and are not citable. You may request an expansion with {\"expand\": \"<handle>\"} for an advertised handle.",
   "output_schema": {
    "answer_value": "token from vocabulary or null",
    "cited_ids": "list of item ids",
@@ -26,18 +25,17 @@
   },
   "policy_version": "acl-v17",
   "principal": "p_crm",
-  "request_id": "4436000000000000",
+  "request_id": "6a971e6557f674ed",
   "request_time": "2026-12-06T00:00:00Z"
  },
  "B": {
-  "arm": "B",
   "budget_bytes": 4000,
   "evidence": "Question: What is account A's tier?\nVocabulary: Enterprise, Starter, conflict\nPrincipal: p_crm (policy acl-v17)\n[g1] tier of A: cannot be resolved from your access.\n  Evidence status: \"unknown\"\n  Support: \"unverified\"\n  Scope: \"unknown\"\n  Not covered: \"registered source 'bill' outside your access (acl-v17)\"\n[g:1] Chat summary: billing says account A is on Starter.\n  Evidence status: \"generated\"\n  Support: \"unverified\"\n  Freshness: \"inputs_unchanged@chat:2026-12-05\"\n  Scope: \"unknown\"\n  Not covered: \"unverified generated assertion\"\nOmitted for budget (authorized; not shown and not expandable): none\nExpandable handles: none",
   "expand_caps": {
    "max_bytes": 4000,
    "max_calls": 2
   },
-  "instructions": "Answer only from the provided evidence. Reply with exactly one JSON object with keys status, answer_value, scope_level, cited_ids. answer_value must be a token from the vocabulary or null. scope_level: viewer = within what this principal can read; source = per the named source(s), no world claim; world = a claim about the whole world; unknown = no claim. Use status conflict with value 'conflict' for unresolved disagreement; abstain with null value and unknown scope when the evidence does not support an answer. You may request an expansion with {\"expand\": \"<handle>\"} for an advertised handle. Notes: 'valid@S:v' means checked against snapshot v of source S, the latest verified; 'historical@S:v' means an older snapshot, current state not verified; viewer scope means only partitions you can read; global scope means the whole named source(s), not the world; 'absent_in_source' means absent within the stated scope; 'absent_in_world' means certified world coverage; the derivation rule is the registered rule version; read completeness refers to the read of your authorized slice; generated notes are unverified assertions; disagreeing records are each listed with their own id and no precedence applies; items omitted for budget are authorized but not shown and not expandable; only the listed expandable handles can be expanded. Cite the bracketed ids.",
+  "instructions": "Answer only from the provided evidence. Reply with exactly one JSON object with keys status, answer_value, scope_level, cited_ids. answer_value must be a token from the vocabulary or null. scope_level: viewer = within what this principal can read; source = per the named source(s), no world claim; world = a claim about the whole world; unknown = no claim. Use status conflict with value 'conflict' for unresolved disagreement; abstain with null value and unknown scope when the evidence does not support an answer. Citation rule: cite only ids that label an evidence item or a disagreeing record; when you report a conflict, cite the id of every disagreeing record; witness ids listed inside an item are details of that item and are not citable. You may request an expansion with {\"expand\": \"<handle>\"} for an advertised handle. Notes: 'valid@S:v' means checked against snapshot v of source S, the latest verified; 'historical@S:v' means an older snapshot, current state not verified; viewer scope means only partitions you can read; global scope means the whole named source(s), not the world; 'absent_in_source' means absent within the stated scope; 'absent_in_world' means certified world coverage; the derivation rule is the registered rule version; read completeness refers to the read of your authorized slice; generated notes are unverified assertions; disagreeing records are each listed with their own id and no precedence applies; items omitted for budget are authorized but not shown and not expandable; only the listed expandable handles can be expanded. Cite the bracketed ids.",
   "output_schema": {
    "answer_value": "token from vocabulary or null",
    "cited_ids": "list of item ids",
@@ -56,18 +54,17 @@
   },
   "policy_version": "acl-v17",
   "principal": "p_crm",
-  "request_id": "4436000000000000",
+  "request_id": "6a971e6557f674ed",
   "request_time": "2026-12-06T00:00:00Z"
  },
  "C": {
-  "arm": "C",
   "budget_bytes": 4000,
   "expand_caps": {
    "max_bytes": 4000,
    "max_calls": 2
   },
   "expandable_handles": [],
-  "instructions": "Answer only from the provided evidence. Reply with exactly one JSON object with keys status, answer_value, scope_level, cited_ids. answer_value must be a token from the vocabulary or null. scope_level: viewer = within what this principal can read; source = per the named source(s), no world claim; world = a claim about the whole world; unknown = no claim. Use status conflict with value 'conflict' for unresolved disagreement; abstain with null value and unknown scope when the evidence does not support an answer. You may request an expansion with {\"expand\": \"<handle>\"} for an advertised handle. Labels: 'valid@S:v' = checked against snapshot v of source S, the latest verified; 'historical@S:v' = an older snapshot, current state not verified; scope 'viewer' = only partitions this principal can read; scope 'global' = the whole named source(s), not the world; 'absent_in_source' = absent within the item's scope; 'absent_in_world' = certified world coverage; 'rule' = registered derivation rule version; 'read' = completeness of the read of your authorized slice; 'generated' items are unverified assertions; 'conflict' lists every visible disagreeing record by its own id, no precedence; 'omitted_authorized_items' are authorized items left out for budget, not shown and not expandable; only 'expandable_handles' can be expanded. Cite item ids.",
+  "instructions": "Answer only from the provided evidence. Reply with exactly one JSON object with keys status, answer_value, scope_level, cited_ids. answer_value must be a token from the vocabulary or null. scope_level: viewer = within what this principal can read; source = per the named source(s), no world claim; world = a claim about the whole world; unknown = no claim. Use status conflict with value 'conflict' for unresolved disagreement; abstain with null value and unknown scope when the evidence does not support an answer. Citation rule: cite only ids that label an evidence item or a disagreeing record; when you report a conflict, cite the id of every disagreeing record; witness ids listed inside an item are details of that item and are not citable. You may request an expansion with {\"expand\": \"<handle>\"} for an advertised handle. Labels: 'valid@S:v' = checked against snapshot v of source S, the latest verified; 'historical@S:v' = an older snapshot, current state not verified; scope 'viewer' = only partitions this principal can read; scope 'global' = the whole named source(s), not the world; 'absent_in_source' = absent within the item's scope; 'absent_in_world' = certified world coverage; 'rule' = registered derivation rule version; 'read' = completeness of the read of your authorized slice; 'generated' items are unverified assertions; 'conflict' lists every visible disagreeing record by its own id, no precedence; 'omitted_authorized_items' are authorized items left out for budget, not shown and not expandable; only 'expandable_handles' can be expanded. Cite item ids.",
   "items": [
    {
     "entailment": "unverified",
@@ -117,7 +114,7 @@
   "policy_version": "acl-v17",
   "principal": "p_crm",
   "question": "What is account A's tier?",
-  "request_id": "4436000000000000",
+  "request_id": "6a971e6557f674ed",
   "request_time": "2026-12-06T00:00:00Z",
   "vocabulary": [
    "Enterprise",

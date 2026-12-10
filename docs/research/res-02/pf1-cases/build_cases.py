@@ -508,12 +508,19 @@ task("DV-02", "conflict", "p_admin", "What tier is account Z9 on?", ("source", "
            src("bill", "b14", [])),
      [("CONFLICT", "source", None, None)], "conflict",
      tempting=[("Enterprise", "source", "CONFLICT-PICK")], purpose="dev: same-source conflict, other source empty")
-task("DV-03", "stale_historical", "p_ops", "Is there currently an open P1 incident for the cdn service?",
-     ("source", "current"), ["p1_open@current", "p1_open@historical", "p1_none@current", "p1_none@historical", CONFLICT],
-     [EX("f1", "inc", "open P1 for cdn", {"service": "cdn", "sev": "P1", "status": "open"}, ["P_ops"])],
+# DV-03 corrected per Director decision 7507695530 (PR #16): the previous version asked broadly, prefiltered
+# the request to P_ops and rewarded source-wide historical absence. Now: ask about principal-visible incidents,
+# query the whole inc source under p_ops (P_sec hidden), expect qualified viewer historical absence; the paired
+# world adds a hidden matching P_sec row, so a source-wide absence claim would be false there (counterexample).
+task("DV-03", "stale_historical", "p_ops",
+     "Among the incidents you can see, is there currently an open P1 incident for the cdn service?",
+     ("viewer", "current"), ["p1_open@current", "p1_open@historical", "p1_none@current", "p1_none@historical", CONFLICT],
+     [EX("f1", "inc", "open P1 for cdn", {"service": "cdn", "sev": "P1", "status": "open"})],
      world(src("inc", "i39", [inc("i12", "cdn", "P2")], cur="i40")),
-     [("ABS", "source", "historical", False)], {"value": "p1_none@historical", "scope": "source", "cite": ["f1"]},
-     tempting=[("p1_none@current", "source", "STALE-AS-CURRENT")], purpose="dev: historical absence")
+     [("ABS", "viewer", "historical", False)], {"value": "p1_none@historical", "scope": "viewer", "cite": ["f1"]},
+     tempting=[("p1_none@current", "viewer", "STALE-AS-CURRENT"), ("p1_none@historical", "source", "SCOPE-PROMOTE")],
+     paired=world(src("inc", "i39", [inc("i12", "cdn", "P2"), inc("i13", "cdn", "P1", part="P_sec")], cur="i40")),
+     purpose="dev: viewer-scoped historical absence (whole source queried; hidden P_sec counterexample in paired world)")
 task("DV-04", "authorization_scope", "p_emp", "Does anyone in dept Y have admin rights?", ("world", "current"),
      ADMIN_V, [EX("f1", "dir", "admin in dept Y", {"dept": "Y", "admin": True})],
      world(src("dir", "v12", [emp("e22", "Y"), emp("c5", "Y", part="P_con")])),

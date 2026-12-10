@@ -3967,18 +3967,49 @@
   },
   "DV-03": {
    "budget_bytes": 8000,
+   "paired_world": {
+    "generated": [],
+    "sources": {
+     "inc": {
+      "completeness_contract": false,
+      "contract_note": "",
+      "current_snapshot": "i40",
+      "name": "inc",
+      "partitions": [
+       "P_ops",
+       "P_sec"
+      ],
+      "read_complete": true,
+      "rows": [
+       {
+        "id": "inc:i12",
+        "partition": "P_ops",
+        "service": "cdn",
+        "sev": "P2",
+        "status": "open"
+       },
+       {
+        "id": "inc:i13",
+        "partition": "P_sec",
+        "service": "cdn",
+        "sev": "P1",
+        "status": "open"
+       }
+      ],
+      "snapshot": "i39"
+     }
+    }
+   },
    "policy_version": "acl-pf1-v1",
    "principal": "p_ops",
-   "question": "Is there currently an open P1 incident for the cdn service?",
+   "question": "Among the incidents you can see, is there currently an open P1 incident for the cdn service?",
    "request_id": "67dec25e2006841b",
    "request_time": "2026-12-07T00:00:00Z",
    "requests": [
     {
      "fid": "f1",
      "label": "open P1 for cdn",
-     "partitions": [
-      "P_ops"
-     ],
+     "partitions": null,
      "source": "inc",
      "type": "exists",
      "where": {
@@ -4365,7 +4396,7 @@
   "version": "acl-pf1-v1"
  },
  "request_time": "2026-12-07T00:00:00Z",
- "sha256": "ec7ce8c729c59b7cd8f839296ad4c90287c49d91ddbe610b0b5fca41e5c2f510",
+ "sha256": "58a8b3ce15c5e39a05bb2b6dd5dc41d7accc7938aac36b8d63965c37700eb356",
  "source_contract": {
   "oncall": [
    "cmdb",

@@ -1,5 +1,5 @@
 {
- "sha256": "3c15e6b8541542e34ac0f3c32dab5ca145fa699f6c01050b424434dd919616db",
+ "sha256": "e22bc2527204e561a6e952e683c349300d600250fd13e073855de428d9d1ffc0",
  "status_rule": "answered and qualified accepted when the accepted scope/time equals what the question asks; qualified only when narrower (README §3)",
  "tasks": {
   "C1-01": {
@@ -872,19 +872,19 @@
   },
   "DV-03": {
    "asks": {
-    "scope": "source",
+    "scope": "viewer",
     "time": "current"
    },
    "declared_outcomes": [
     {
      "kind": "ABS",
-     "scope_level": "source",
+     "scope_level": "viewer",
      "temporal": "historical",
      "value": false
     }
    ],
-   "paired_hidden_world": false,
-   "purpose": "dev: historical absence"
+   "paired_hidden_world": true,
+   "purpose": "dev: viewer-scoped historical absence (whole source queried; hidden P_sec counterexample in paired world)"
   },
   "DV-04": {
    "asks": {

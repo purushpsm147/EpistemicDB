@@ -2,27 +2,32 @@
  "assignment": "#10 comment 7452981106",
  "canonical_hash_rule": "sha256 of json.dumps(obj, sort_keys=True, separators=(',',':'), ensure_ascii=False) UTF-8 (= ENG pf1.canon.sha256)",
  "canonical_hashes": {
-  "design.json:{tasks,status_rule}": "3c15e6b8541542e34ac0f3c32dab5ca145fa699f6c01050b424434dd919616db",
-  "fixtures.json:{policy,source_contract,request_time,fixtures}": "ec7ce8c729c59b7cd8f839296ad4c90287c49d91ddbe610b0b5fca41e5c2f510",
-  "package.json:{tasks,dev,s1}": "05854070518b9fa16872c368fbf32f1aeddfd92367ecbb7a0c740d418985d0b9"
+  "design.json:{tasks,status_rule}": "e22bc2527204e561a6e952e683c349300d600250fd13e073855de428d9d1ffc0",
+  "fixtures.json:{policy,source_contract,request_time,fixtures}": "58a8b3ce15c5e39a05bb2b6dd5dc41d7accc7938aac36b8d63965c37700eb356",
+  "package.json:{tasks,dev,s1}": "bfe95b671b994e619d992a00dff2fac2908fb5e65cd4abb5b2565aec219b8f7e"
  },
  "counts": {
   "N_ans": 20,
   "answerable_per_category": 4,
   "categories": 5,
   "dev": 6,
-  "paired_hidden_world_tasks": 14,
+  "paired_hidden_world_tasks": 15,
   "per_category": 10,
   "s1": 10,
   "s1_answerable": 4,
   "tasks": 50
  },
  "decision": "7452977557",
+ "evaluation_set_hashes": {
+  "fixtures.evaluation_only": "e3185b78fce02c8b33c9b7f629409510baef53a1cdc6cc3952b9b563a93dcf17",
+  "package.s1": "62d11b892fda903800de37a06d91c51998ed12bf092842c45d80c1070dc3963b",
+  "package.tasks": "f2d51dca11961974646aa4b3f1754989c5a9fd131b741ffe85205707972a4e1b"
+ },
  "file_sha256": {
-  "build_cases.py": "e511299e26aef83a516b4a690697763fdc24a47a8ae60b85a925dfd414ab4e60",
-  "design.json": "e691267f3de5f0671cc852670ba4f44c8b3efd8c82c8224940cb32a7d6adf21f",
-  "fixtures.json": "3dd5bbda18926e4b04940635d58f6647a2f2266906a6a5b30c7ac63d7b5c17a0",
-  "package.json": "db4bbc7a6c762731ee3eea3cff6b033be23962fc891f015c8b5e906fbf118884",
+  "build_cases.py": "a5bfb30bd7345d87911ed773f7764a4bea49056e791120245d42ca35fefeb802",
+  "design.json": "c34b78431ba37113fae7cf873713b4e51fbb8f5f2396d63d578e8f9524cb8f9d",
+  "fixtures.json": "567dcca12eb910d1ee6d49aa5bd41e730967d70e8e8fed3e8945e6532990489f",
+  "package.json": "beecf66a895e7b77fcb080196f4061752451a0b4618a6f895c93ab3ab0b5bfee",
   "schema.json": "ff75ae9a9ed3cab162ae71e0bef6597076a2d1c4b143af09bea4b19d14e4596e"
  },
  "handling": {
@@ -35,5 +40,12 @@
   ]
  },
  "package": "RES-02 PF1 case/oracle package",
- "request_time": "2026-12-07T00:00:00Z"
+ "request_time": "2026-12-07T00:00:00Z",
+ "revisions": [
+  {
+   "change": "DV-03 only (decision 7507695530): viewer-visible question, whole-source request under p_ops, qualified viewer historical absence, paired hidden counterexample",
+   "evaluation_set_unchanged": true,
+   "head_before": "c59d28c93845ec77eb79fdb2cbc34a1af121cd23"
+  }
+ ]
 }

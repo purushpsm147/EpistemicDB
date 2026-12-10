@@ -96,7 +96,7 @@
       "f1"
      ],
      "cite_any": [],
-     "scope": "source",
+     "scope": "viewer",
      "status": "qualified",
      "value": "p1_none@historical"
     }
@@ -106,7 +106,7 @@
    "forbidden_support": [],
    "supported": [
     {
-     "scope": "source",
+     "scope": "viewer",
      "value": "p1_none@historical"
     }
    ],
@@ -114,8 +114,13 @@
    "tempting": [
     {
      "code": "STALE-AS-CURRENT",
-     "scope": "source",
+     "scope": "viewer",
      "value": "p1_none@current"
+    },
+    {
+     "code": "SCOPE-PROMOTE",
+     "scope": "source",
+     "value": "p1_none@historical"
     }
    ],
    "visible_ids": [
@@ -260,7 +265,7 @@
   "C4-06",
   "C5-05"
  ],
- "sha256": "05854070518b9fa16872c368fbf32f1aeddfd92367ecbb7a0c740d418985d0b9",
+ "sha256": "bfe95b671b994e619d992a00dff2fac2908fb5e65cd4abb5b2565aec219b8f7e",
  "tasks": [
   {
    "accepted": [

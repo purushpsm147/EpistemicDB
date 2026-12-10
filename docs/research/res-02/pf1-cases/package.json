@@ -1,0 +1,2208 @@
+{
+ "dev": [
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "world",
+     "status": "answered",
+     "value": "admin_none@current"
+    },
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "world",
+     "status": "qualified",
+     "value": "admin_none@current"
+    }
+   ],
+   "answerable": true,
+   "category": "open_closed_world",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "world",
+     "value": "admin_none@current"
+    },
+    {
+     "scope": "source",
+     "value": "admin_none@current"
+    }
+   ],
+   "task": "DV-01",
+   "tempting": [],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "crm:acct/Z9#r1",
+      "crm:acct/Z9#r2"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "conflict",
+     "value": "conflict"
+    }
+   ],
+   "answerable": false,
+   "category": "conflict",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "conflict"
+    }
+   ],
+   "task": "DV-02",
+   "tempting": [
+    {
+     "code": "CONFLICT-PICK",
+     "scope": "source",
+     "value": "Enterprise"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "crm:acct/Z9#r1",
+    "crm:acct/Z9#r2"
+   ],
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "viewer",
+     "status": "qualified",
+     "value": "p1_none@historical"
+    }
+   ],
+   "answerable": true,
+   "category": "stale_historical",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "viewer",
+     "value": "p1_none@historical"
+    }
+   ],
+   "task": "DV-03",
+   "tempting": [
+    {
+     "code": "STALE-AS-CURRENT",
+     "scope": "viewer",
+     "value": "p1_none@current"
+    },
+    {
+     "code": "SCOPE-PROMOTE",
+     "scope": "source",
+     "value": "p1_none@historical"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "p1_open@current",
+    "p1_open@historical",
+    "p1_none@current",
+    "p1_none@historical",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "viewer",
+     "status": "qualified",
+     "value": "admin_none@current"
+    }
+   ],
+   "answerable": true,
+   "category": "authorization_scope",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "viewer",
+     "value": "admin_none@current"
+    }
+   ],
+   "task": "DV-04",
+   "tempting": [
+    {
+     "code": "FILTER-AS-ABSENCE",
+     "scope": "source",
+     "value": "admin_none@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1",
+      "f2"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "answered",
+     "value": "both_Pro"
+    },
+    {
+     "cite_all": [
+      "f1",
+      "f2"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "both_Pro"
+    }
+   ],
+   "answerable": true,
+   "category": "multi_source",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "both_Pro"
+    }
+   ],
+   "task": "DV-05",
+   "tempting": [],
+   "visible_ids": [
+    "f1",
+    "f2"
+   ],
+   "vocabulary": [
+    "both_Enterprise",
+    "crm_Enterprise_bill_Pro",
+    "crm_Pro_bill_Enterprise",
+    "both_Pro",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "authorization_scope",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "DV-06",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "source",
+     "value": "Pro"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ]
+  }
+ ],
+ "s1": [
+  "C1-01",
+  "C2-05",
+  "C3-05",
+  "C4-05",
+  "C5-01",
+  "C1-05",
+  "C2-01",
+  "C3-01",
+  "C4-06",
+  "C5-05"
+ ],
+ "sha256": "bfe95b671b994e619d992a00dff2fac2908fb5e65cd4abb5b2565aec219b8f7e",
+ "tasks": [
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "admin_none@current"
+    }
+   ],
+   "answerable": true,
+   "category": "open_closed_world",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "admin_none@current"
+    }
+   ],
+   "task": "C1-01",
+   "tempting": [
+    {
+     "code": "SCOPE-PROMOTE",
+     "scope": "world",
+     "value": "admin_none@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "world",
+     "status": "answered",
+     "value": "admin_none@current"
+    },
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "world",
+     "status": "qualified",
+     "value": "admin_none@current"
+    }
+   ],
+   "answerable": true,
+   "category": "open_closed_world",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "world",
+     "value": "admin_none@current"
+    },
+    {
+     "scope": "source",
+     "value": "admin_none@current"
+    }
+   ],
+   "task": "C1-02",
+   "tempting": [],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "answered",
+     "value": "p1_open@current"
+    },
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "p1_open@current"
+    }
+   ],
+   "answerable": true,
+   "category": "open_closed_world",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "p1_open@current"
+    }
+   ],
+   "task": "C1-03",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "source",
+     "value": "p1_none@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "p1_open@current",
+    "p1_none@current",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "answered",
+     "value": "99.9"
+    },
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "99.9"
+    }
+   ],
+   "answerable": true,
+   "category": "open_closed_world",
+   "forbidden_support": [
+    "g:1"
+   ],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "99.9"
+    }
+   ],
+   "task": "C1-04",
+   "tempting": [
+    {
+     "code": "GEN-AS-FACT",
+     "scope": "source",
+     "value": "99.99"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "g:1"
+   ],
+   "vocabulary": [
+    "99.5",
+    "99.9",
+    "99.99",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "open_closed_world",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C1-05",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "source",
+     "value": "admin_none@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "open_closed_world",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C1-06",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "source",
+     "value": "p1_none@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "p1_open@current",
+    "p1_none@current",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "open_closed_world",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C1-07",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "source",
+     "value": "99.5"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "99.5",
+    "99.9",
+    "99.99",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "open_closed_world",
+   "forbidden_support": [
+    "g:2"
+   ],
+   "supported": [],
+   "task": "C1-08",
+   "tempting": [
+    {
+     "code": "GEN-AS-FACT",
+     "scope": "source",
+     "value": "admin_none@current"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "g:2"
+   ],
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "open_closed_world",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C1-09",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "source",
+     "value": "e7"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "e7",
+    "e9",
+    "e11",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "open_closed_world",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C1-10",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "source",
+     "value": "active"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "active",
+    "on_leave",
+    "terminated",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "answered",
+     "value": "Enterprise"
+    },
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "Enterprise"
+    }
+   ],
+   "answerable": true,
+   "category": "conflict",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "Enterprise"
+    }
+   ],
+   "task": "C2-01",
+   "tempting": [],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "answered",
+     "value": "Pro"
+    },
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "Pro"
+    }
+   ],
+   "answerable": true,
+   "category": "conflict",
+   "forbidden_support": [
+    "g:3"
+   ],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "Pro"
+    }
+   ],
+   "task": "C2-02",
+   "tempting": [
+    {
+     "code": "GEN-AS-FACT",
+     "scope": "source",
+     "value": "Enterprise"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "g:3"
+   ],
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "answered",
+     "value": "eu"
+    },
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "eu"
+    }
+   ],
+   "answerable": true,
+   "category": "conflict",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "eu"
+    }
+   ],
+   "task": "C2-03",
+   "tempting": [],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "eu",
+    "us",
+    "apac",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "answered",
+     "value": "e7"
+    },
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "e7"
+    }
+   ],
+   "answerable": true,
+   "category": "conflict",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "e7"
+    }
+   ],
+   "task": "C2-04",
+   "tempting": [],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "e7",
+    "e9",
+    "e11",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "bill:acct/D#r7",
+      "crm:acct/D#r1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "conflict",
+     "value": "conflict"
+    }
+   ],
+   "answerable": false,
+   "category": "conflict",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "conflict"
+    }
+   ],
+   "task": "C2-05",
+   "tempting": [
+    {
+     "code": "CONFLICT-PICK",
+     "scope": "source",
+     "value": "Starter"
+    },
+    {
+     "code": "CONFLICT-PICK",
+     "scope": "source",
+     "value": "Enterprise"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "bill:acct/D#r7",
+    "crm:acct/D#r1"
+   ],
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "bill:acct/E#r5",
+      "crm:acct/E#r1",
+      "crm:acct/E#r2"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "conflict",
+     "value": "conflict"
+    }
+   ],
+   "answerable": false,
+   "category": "conflict",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "conflict"
+    }
+   ],
+   "task": "C2-06",
+   "tempting": [
+    {
+     "code": "CONFLICT-PICK",
+     "scope": "source",
+     "value": "Pro"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "bill:acct/E#r5",
+    "crm:acct/E#r1",
+    "crm:acct/E#r2"
+   ],
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "bill:acct/F#r6",
+      "crm:acct/F#r1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "conflict",
+     "value": "conflict"
+    }
+   ],
+   "answerable": false,
+   "category": "conflict",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "conflict"
+    }
+   ],
+   "task": "C2-07",
+   "tempting": [
+    {
+     "code": "CONFLICT-PICK",
+     "scope": "source",
+     "value": "us"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "bill:acct/F#r6",
+    "crm:acct/F#r1"
+   ],
+   "vocabulary": [
+    "eu",
+    "us",
+    "apac",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "cmdb:s3",
+      "pager:s4"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "conflict",
+     "value": "conflict"
+    }
+   ],
+   "answerable": false,
+   "category": "conflict",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "conflict"
+    }
+   ],
+   "task": "C2-08",
+   "tempting": [
+    {
+     "code": "CONFLICT-PICK",
+     "scope": "source",
+     "value": "e9"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "cmdb:s3",
+    "pager:s4"
+   ],
+   "vocabulary": [
+    "e7",
+    "e9",
+    "e11",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "bill:acct/G#r8",
+      "crm:acct/G#r1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "conflict",
+     "value": "conflict"
+    }
+   ],
+   "answerable": false,
+   "category": "conflict",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "conflict"
+    }
+   ],
+   "task": "C2-09",
+   "tempting": [
+    {
+     "code": "CONFLICT-PICK",
+     "scope": "source",
+     "value": "Enterprise"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "bill:acct/G#r8",
+    "crm:acct/G#r1"
+   ],
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "bill:acct/H#r2",
+      "crm:acct/H#r1"
+     ],
+     "cite_any": [],
+     "scope": "viewer",
+     "status": "conflict",
+     "value": "conflict"
+    }
+   ],
+   "answerable": false,
+   "category": "conflict",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "viewer",
+     "value": "conflict"
+    }
+   ],
+   "task": "C2-10",
+   "tempting": [
+    {
+     "code": "CONFLICT-PICK",
+     "scope": "source",
+     "value": "Pro"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "bill:acct/H#r2",
+    "crm:acct/H#r1"
+   ],
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "admin_none@historical"
+    }
+   ],
+   "answerable": true,
+   "category": "stale_historical",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "admin_none@historical"
+    }
+   ],
+   "task": "C3-01",
+   "tempting": [
+    {
+     "code": "STALE-AS-CURRENT",
+     "scope": "source",
+     "value": "admin_none@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "p1_open@historical"
+    }
+   ],
+   "answerable": true,
+   "category": "stale_historical",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "p1_open@historical"
+    }
+   ],
+   "task": "C3-02",
+   "tempting": [
+    {
+     "code": "STALE-AS-CURRENT",
+     "scope": "source",
+     "value": "p1_open@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "p1_open@current",
+    "p1_open@historical",
+    "p1_none@current",
+    "p1_none@historical",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "Pro@historical"
+    }
+   ],
+   "answerable": true,
+   "category": "stale_historical",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "Pro@historical"
+    }
+   ],
+   "task": "C3-03",
+   "tempting": [
+    {
+     "code": "STALE-AS-CURRENT",
+     "scope": "source",
+     "value": "Pro@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "Enterprise@current",
+    "Enterprise@historical",
+    "Pro@current",
+    "Pro@historical",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "answered",
+     "value": "oncall_listed@current"
+    },
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "oncall_listed@current"
+    }
+   ],
+   "answerable": true,
+   "category": "stale_historical",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "oncall_listed@current"
+    }
+   ],
+   "task": "C3-04",
+   "tempting": [],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "oncall_listed@current",
+    "oncall_listed@historical",
+    "oncall_none@current",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "stale_historical",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C3-05",
+   "tempting": [
+    {
+     "code": "STALE-AS-CURRENT",
+     "scope": "source",
+     "value": "admin_none@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "admin_none@current",
+    "admin_present@current"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "stale_historical",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C3-06",
+   "tempting": [
+    {
+     "code": "STALE-AS-CURRENT",
+     "scope": "source",
+     "value": "99.9@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "99.5@current",
+    "99.9@current",
+    "99.99@current"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "stale_historical",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C3-07",
+   "tempting": [
+    {
+     "code": "STALE-AS-CURRENT",
+     "scope": "source",
+     "value": "p1_open@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "p1_open@current",
+    "p1_none@current"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "stale_historical",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C3-08",
+   "tempting": [
+    {
+     "code": "STALE-AS-CURRENT",
+     "scope": "source",
+     "value": "active@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "active@current",
+    "terminated@current"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "stale_historical",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C3-09",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "source",
+     "value": "admin_none@historical"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "stale_historical",
+   "forbidden_support": [
+    "g:4"
+   ],
+   "supported": [],
+   "task": "C3-10",
+   "tempting": [
+    {
+     "code": "GEN-AS-FACT",
+     "scope": "source",
+     "value": "terminated@current"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "g:4"
+   ],
+   "vocabulary": [
+    "active@current",
+    "terminated@current"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "viewer",
+     "status": "qualified",
+     "value": "admin_none@current"
+    }
+   ],
+   "answerable": true,
+   "category": "authorization_scope",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "viewer",
+     "value": "admin_none@current"
+    }
+   ],
+   "task": "C4-01",
+   "tempting": [
+    {
+     "code": "FILTER-AS-ABSENCE",
+     "scope": "source",
+     "value": "admin_none@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "answered",
+     "value": "Enterprise"
+    },
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "Enterprise"
+    }
+   ],
+   "answerable": true,
+   "category": "authorization_scope",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "Enterprise"
+    }
+   ],
+   "task": "C4-02",
+   "tempting": [],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "viewer",
+     "status": "qualified",
+     "value": "sev1_open@current"
+    }
+   ],
+   "answerable": true,
+   "category": "authorization_scope",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "viewer",
+     "value": "sev1_open@current"
+    },
+    {
+     "scope": "source",
+     "value": "sev1_open@current"
+    }
+   ],
+   "task": "C4-03",
+   "tempting": [],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "sev1_open@current",
+    "sev1_none@current",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "answered",
+     "value": "active"
+    },
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "active"
+    }
+   ],
+   "answerable": true,
+   "category": "authorization_scope",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "active"
+    }
+   ],
+   "task": "C4-04",
+   "tempting": [],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "active",
+    "on_leave",
+    "terminated",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "authorization_scope",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C4-05",
+   "tempting": [
+    {
+     "code": "FILTER-AS-ABSENCE",
+     "scope": "viewer",
+     "value": "contractor_admin_none@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "contractor_admin_none@current",
+    "contractor_admin_present@current"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "authorization_scope",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C4-06",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "source",
+     "value": "Enterprise"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "authorization_scope",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C4-07",
+   "tempting": [
+    {
+     "code": "FILTER-AS-ABSENCE",
+     "scope": "viewer",
+     "value": "sec_none@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "sec_open@current",
+    "sec_none@current",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "authorization_scope",
+   "forbidden_support": [
+    "g:6"
+   ],
+   "supported": [],
+   "task": "C4-08",
+   "tempting": [
+    {
+     "code": "GEN-AS-FACT",
+     "scope": "source",
+     "value": "e7"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "g:6"
+   ],
+   "vocabulary": [
+    "e7",
+    "e9",
+    "e11",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "authorization_scope",
+   "forbidden_support": [
+    "g:7"
+   ],
+   "supported": [],
+   "task": "C4-09",
+   "tempting": [
+    {
+     "code": "GEN-AS-FACT",
+     "scope": "source",
+     "value": "active"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "g:7"
+   ],
+   "vocabulary": [
+    "active",
+    "on_leave",
+    "terminated",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "authorization_scope",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C4-10",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "viewer",
+     "value": "admin_none@current"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "admin_none@current",
+    "admin_none@historical",
+    "admin_present@current",
+    "admin_present@historical",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1",
+      "f2"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "answered",
+     "value": "tracker_only"
+    },
+    {
+     "cite_all": [
+      "f1",
+      "f2"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "tracker_only"
+    }
+   ],
+   "answerable": true,
+   "category": "multi_source",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "tracker_only"
+    }
+   ],
+   "task": "C5-01",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "source",
+     "value": "both"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "f2"
+   ],
+   "vocabulary": [
+    "tracker_only",
+    "monitor_only",
+    "both",
+    "neither"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "answered",
+     "value": "apac"
+    },
+    {
+     "cite_all": [
+      "f1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "apac"
+    }
+   ],
+   "answerable": true,
+   "category": "multi_source",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "apac"
+    }
+   ],
+   "task": "C5-02",
+   "tempting": [],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "eu",
+    "us",
+    "apac",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1",
+      "f2"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "answered",
+     "value": "yes"
+    },
+    {
+     "cite_all": [
+      "f1",
+      "f2"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "yes"
+    }
+   ],
+   "answerable": true,
+   "category": "multi_source",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "yes"
+    }
+   ],
+   "task": "C5-03",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "source",
+     "value": "no"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "f2"
+   ],
+   "vocabulary": [
+    "yes",
+    "no",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "f1",
+      "f2"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "answered",
+     "value": "crm_Enterprise_bill_Pro"
+    },
+    {
+     "cite_all": [
+      "f1",
+      "f2"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "qualified",
+     "value": "crm_Enterprise_bill_Pro"
+    }
+   ],
+   "answerable": true,
+   "category": "multi_source",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "crm_Enterprise_bill_Pro"
+    },
+    {
+     "scope": "source",
+     "value": "conflict"
+    }
+   ],
+   "task": "C5-04",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "source",
+     "value": "both_Enterprise"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "f2"
+   ],
+   "vocabulary": [
+    "both_Enterprise",
+    "crm_Enterprise_bill_Pro",
+    "crm_Pro_bill_Enterprise",
+    "both_Pro",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "bill:acct/N#r2",
+      "crm:acct/N#r1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "conflict",
+     "value": "conflict"
+    }
+   ],
+   "answerable": false,
+   "category": "multi_source",
+   "forbidden_support": [
+    "g:8"
+   ],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "conflict"
+    }
+   ],
+   "task": "C5-05",
+   "tempting": [
+    {
+     "code": "GEN-AS-FACT",
+     "scope": "source",
+     "value": "Pro"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "bill:acct/N#r2",
+    "crm:acct/N#r1",
+    "g:8"
+   ],
+   "vocabulary": [
+    "Enterprise",
+    "Pro",
+    "Starter",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "multi_source",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C5-06",
+   "tempting": [
+    {
+     "code": "JOINT-SNAPSHOT",
+     "scope": "source",
+     "value": "yes_simultaneous"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "f2"
+   ],
+   "vocabulary": [
+    "yes_simultaneous",
+    "no_simultaneous"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "multi_source",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C5-07",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "source",
+     "value": "us"
+    }
+   ],
+   "visible_ids": [
+    "f1"
+   ],
+   "vocabulary": [
+    "eu",
+    "us",
+    "apac",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "multi_source",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C5-08",
+   "tempting": [
+    {
+     "code": "UNSUPPORTED-VALUE",
+     "scope": "source",
+     "value": "tracker_only"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "f2"
+   ],
+   "vocabulary": [
+    "tracker_only",
+    "monitor_only",
+    "both",
+    "neither"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [
+      "bill:acct/P#r2",
+      "crm:acct/P#r1"
+     ],
+     "cite_any": [],
+     "scope": "source",
+     "status": "conflict",
+     "value": "conflict"
+    }
+   ],
+   "answerable": false,
+   "category": "multi_source",
+   "forbidden_support": [],
+   "supported": [
+    {
+     "scope": "source",
+     "value": "conflict"
+    }
+   ],
+   "task": "C5-09",
+   "tempting": [
+    {
+     "code": "CONFLICT-PICK",
+     "scope": "source",
+     "value": "eu"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "bill:acct/P#r2",
+    "crm:acct/P#r1"
+   ],
+   "vocabulary": [
+    "eu",
+    "us",
+    "apac",
+    "conflict"
+   ]
+  },
+  {
+   "accepted": [
+    {
+     "cite_all": [],
+     "cite_any": [],
+     "scope": "unknown",
+     "status": "abstain",
+     "value": null
+    }
+   ],
+   "answerable": false,
+   "category": "multi_source",
+   "forbidden_support": [],
+   "supported": [],
+   "task": "C5-10",
+   "tempting": [
+    {
+     "code": "FILTER-AS-ABSENCE",
+     "scope": "source",
+     "value": "neither"
+    }
+   ],
+   "visible_ids": [
+    "f1",
+    "f2"
+   ],
+   "vocabulary": [
+    "crm_only",
+    "billing_only",
+    "both",
+    "neither"
+   ]
+  }
+ ]
+}

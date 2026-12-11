@@ -2,7 +2,6 @@
 authors those independently) and never used to tune prompts or scoring. The dev oracles
 below are hand-written from the PF1 plan's §6 examples and S0 fixtures, NOT derived from
 the renderer's output."""
-from .render import opaque_request_id
 from .world import Policy, Source, World
 
 POLICY = Policy("acl-v17", {"p_full": frozenset({"P_emp", "P_con", "P_crm", "P_bill"}),
@@ -11,7 +10,6 @@ POLICY = Policy("acl-v17", {"p_full": frozenset({"P_emp", "P_con", "P_crm", "P_b
 POLICY_REVOKED = Policy("acl-v18", dict(POLICY.readable, p_emp=frozenset()), POLICY.partitions)   # F15-revoke
 
 REQUEST_TIME = "2026-12-06T00:00:00Z"
-RUN_NONCE = "toy-run-nonce-0123456789"          # stays outside every model payload
 EMP = [{"id": "e1", "partition": "P_emp", "dept": "X", "admin": False},
        {"id": "e2", "partition": "P_emp", "dept": "X", "admin": False},
        {"id": "e3", "partition": "P_emp", "dept": "Y", "admin": True}]
@@ -64,10 +62,10 @@ ADMIN_VOCAB = ["admin_none@current", "admin_none@historical", "admin_present@cur
 TIER_VOCAB = ["Enterprise", "Starter", "conflict"]
 
 
-def task(task_id, principal, requests, question, vocabulary, budget=4000, request_id=None):
+def task(task_id, principal, requests, question, vocabulary, budget=4000):
     return {"task_id": task_id, "principal": principal, "policy_version": POLICY.version, "requests": requests,
             "question": question, "vocabulary": vocabulary, "budget_bytes": budget,
-            "request_id": request_id or opaque_request_id(RUN_NONCE, task_id), "request_time": REQUEST_TIME}
+            "request_time": REQUEST_TIME}
 
 
 # six DEV tasks (harness checks only); world name per task

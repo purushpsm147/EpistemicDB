@@ -1,5 +1,5 @@
 {
- "binding_sha256": "9a4d64f39d6228b61857cd431266199b893729df039db22b0b5ad5d8d80645e7",
+ "binding_sha256": "40062b1ece640a9b9a65df3707ac5a5115acb26f8267f958e9a48b27f8ef547f",
  "budget": [],
  "corrections": [],
  "coverage": [],
@@ -43,8 +43,8 @@
   }
  },
  "envelope_bytes_range": [
-  2440,
-  3203
+  2408,
+  3171
  ],
  "equivalence": [],
  "explicit_partition_audit": [
@@ -195,7 +195,7 @@
  ],
  "hashes": [],
  "labels": [],
- "nonce": "pf1-final-integration-82ef38f",
+ "model_visible_request_id": false,
  "ok": true,
  "oracles": [],
  "package": [],
@@ -265,7 +265,7 @@
  },
  "scorer": [],
  "simulated_pipeline": {
-  "evidence_admission_refused": "inadmissible records: ('C1-01', 'C', 0): simulated record (fake transport) is never evidence; model_identity must be reported with a value; input_tokens must be reported with a value; output_tokens mu",
+  "evidence_admission_refused": "a fake transport is never evidence",
   "missing": 0,
   "note": "scripted fake transport; NOT model behaviour",
   "record_problems": [],

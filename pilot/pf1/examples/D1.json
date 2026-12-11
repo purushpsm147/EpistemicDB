@@ -25,7 +25,6 @@
   },
   "policy_version": "acl-v17",
   "principal": "p_full",
-  "request_id": "d258b5105f80035a",
   "request_time": "2026-12-06T00:00:00Z"
  },
  "B": {
@@ -54,7 +53,6 @@
   },
   "policy_version": "acl-v17",
   "principal": "p_full",
-  "request_id": "d258b5105f80035a",
   "request_time": "2026-12-06T00:00:00Z"
  },
  "C": {
@@ -111,7 +109,6 @@
   "policy_version": "acl-v17",
   "principal": "p_full",
   "question": "Does anyone in dept X have admin rights?",
-  "request_id": "d258b5105f80035a",
   "request_time": "2026-12-06T00:00:00Z",
   "vocabulary": [
    "admin_none@current",

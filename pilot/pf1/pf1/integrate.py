@@ -27,9 +27,8 @@ from . import cases, facts as F, render as RD, scoring as SC
 from .adapter import Expander, Settings
 from .canon import canonical, sha256
 
-# Opaque request ids are sha256(nonce|task_id)[:16]; the nonce is a fixed, recorded integration
-# constant (not a secret). It only guarantees that no TASK-DERIVED id reaches a model payload.
-FINAL_NONCE = "pf1-final-integration-82ef38f"
+# No per-task request identifier is model-visible (decision 7610114974): the fixture's pinned
+# request_id stays in the offline record only, and every envelope is checked for its absence.
 PACKAGE_HEAD = "82ef38fe5ca47d8437bf14a5fe11240b0887a563"
 FILES = ("build_cases.py", "design.json", "fixtures.json", "package.json", "schema.json")
 KIND = {"ABS": "derived", "PRES": "observation", "VAL": "observation", "CONFLICT": "conflict", "UNKNOWN": "unknown"}
@@ -167,6 +166,8 @@ def check_corrections(tid, task, env, kept, fixture_request_id):
         text = canonical(env[arm])                      # (3) no task-derived or pinned ids, no arm field
         if fixture_request_id in text or tid in text:
             p.append(f"{tid}/{arm}: task id or pinned fixture request_id in the payload")
+        if "request_id" in env[arm] or '"request_id"' in text:
+            p.append(f"{tid}/{arm}: a request_id field is model-visible")
         if "arm" in env[arm]:
             p.append(f"{tid}/{arm}: envelope carries an arm field")
     if RD.task_leaks(task, env):
@@ -194,11 +195,11 @@ def explicit_partition_audit(tasks, worlds, rendered):
 
 def integrate(d):
     man, fx, pkg, des = load_dir(d)
-    rep = {"package_head": PACKAGE_HEAD, "nonce": FINAL_NONCE}
+    rep = {"package_head": PACKAGE_HEAD, "model_visible_request_id": False}
     rep["hashes"], canon = check_hashes(d, man, fx, pkg, des)
     oracles, dev, rep["package"] = cases.validate_package(pkg)
     allo = dict(oracles, **dev)
-    policy, L = cases.load_fixtures(fx, FINAL_NONCE)
+    policy, L = cases.load_fixtures(fx)
     rep["coverage"] = [] if set(L) == set(allo) == set(des["tasks"]) and len(L) == 56 else ["fixture/oracle/design ids differ"]
     tasks = {tid: x["task"] for tid, x in L.items()}
     worlds = {tid: x["world"] for tid, x in L.items()}
@@ -217,7 +218,7 @@ def integrate(d):
         sp, dg = check_scorer(tid, allo[tid], kept, store)
         rep["scorer"] += sp
         diags += dg
-        rep["corrections"] += check_corrections(tid, tasks[tid], env, kept, fx["fixtures"][tid]["request_id"])
+        rep["corrections"] += check_corrections(tid, tasks[tid], env, kept, L[tid]["fixture_request_id"])
     rep["oracles"] = cases.check_against_packages([tasks[t] for t in sorted(L)], rendered, allo)
     rep["paired"], pairs = [], {}
     for tid, x in sorted(L.items()):
@@ -246,7 +247,7 @@ def binding(canon, man, tasks, rendered, oracles, s1):
     chosen yet; a run must re-derive these input hashes exactly."""
     ev = sorted(t for t in tasks if not t.startswith("DV-"))
     b = {"package_head": PACKAGE_HEAD, "package_canonical": canon, "package_file_sha256": man["file_sha256"],
-         "nonce": FINAL_NONCE, "evaluation_task_order": ev, "s1_order": list(s1), "dev_tasks": sorted(set(tasks) - set(ev)),
+         "model_visible_request_id": False, "evaluation_task_order": ev, "s1_order": list(s1), "dev_tasks": sorted(set(tasks) - set(ev)),
          "tasks_sha256": sha256([tasks[t] for t in ev]),
          "oracles_sha256": sha256({t: SC.oracle_to_dict(oracles[t]) for t in ev}),
          "prompts_sha256": {f"{t}/{a}": sha256(rendered[t][0][a]) for t in ev for a in "ABC"},

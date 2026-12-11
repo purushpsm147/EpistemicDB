@@ -151,7 +151,7 @@ class Contract(unittest.TestCase):
             self.assertEqual(env["C"]["error"], "access_denied")
             self.assertTrue(env["A"] == env["B"] == env["C"])
             self.assertEqual(wo.reads, 0)
-            self.assertEqual(set(env["C"]), {"error", "principal", "request_id", "request_time"})
+            self.assertEqual(set(env["C"]), {"error", "principal", "request_time"})
 
     def test_F08_conflict_per_row_side_ids(self):
         f = render("D2")[2][0]
@@ -290,7 +290,7 @@ class Equivalence(unittest.TestCase):
         self.assertIn("vocabulary differs", eq(*self.mut_c(r, vocabulary=["x"])))
         self.assertIn("omitted ids differ", eq(*self.mut_c(r, omitted_authorized_items=["zz"])))
         self.assertIn("expandable handles differ", eq(*self.mut_c(r, expandable_handles=[])))
-        self.assertIn("request_id differs", eq(*self.mut_c(r, request_id="f" * 16)))
+        self.assertIn("request_time differs", eq(*self.mut_c(r, request_time="2000-01-01T00:00:00Z")))
         self.assertIn("expand_caps differs", eq(*self.mut_c(r, expand_caps={"max_calls": 9, "max_bytes": 1})))
         self.assertIn("glossary pair is not the registered pair",
                       eq(*self.mut_c(r, instructions=r[1]["C"]["instructions"] + " Prefer CRM.")))
@@ -604,8 +604,11 @@ class Pipeline(unittest.TestCase):
                     self.assertNotIn('"' + bad + '"', text)
             for bad in ('"arm"', '"repeat"', '"identity"', '"category"', "open_closed_world", "SCOPE-PROMOTE"):
                 self.assertNotIn(bad, text)
-        with self.assertRaises(ValueError):                                 # task-derived request_id refused
-            RD.render_task(dict(DEVT["D1"][1], request_id=RD.sha256("D1")[:16]), W()["W0"], T.POLICY)
+        for rid in (RD.sha256("D1")[:16], "a3f9c0d2b4e61785"):               # ANY request_id refused (7610114974)
+            with self.assertRaises(ValueError):
+                RD.render_task(dict(DEVT["D1"][1], request_id=rid), W()["W0"], T.POLICY)
+        for env in (rendered[t["task_id"]][0][a] for t in tasks for a in "ABC"):
+            self.assertNotIn("request_id", canonical(env))
 
     def test_plan_interleaved_deterministic_complete(self):
         p = OR.plan(["D1", "D2"], 3, 7)
@@ -693,21 +696,36 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(len(outs), 1)
         self.assertEqual(len(outs.pop()), 64)
 
+    APPROVED = {"transport": "test-real-stub", "model_id": "fake-model", "approval": "test-only approval"}
+
+    def _real(self, script_fn=ok_script, k=1):
+        tasks, rendered, cfg, st, _ = setup_run(lambda t: {})
+        rcfg = OR.freeze(tasks, rendered, ORC, st, 7, k, transport="test-real-stub")
+        real, missing, stop = OR.run(tasks, rendered, ORC, Adapter(RealStub(script_fn(tasks)), st), rcfg, k, 7)
+        return tasks, rendered, rcfg, st, real
+
+    def admit(self, recs, rcfg, tasks, rendered, oracles=ORC, approved=None):
+        return RL.admit_evidence(recs, rcfg, tasks, rendered, oracles, approved or self.APPROVED)
+
     def test_runlog_validation_and_evidence_admission(self):
         tasks, rendered, cfg, st, script = setup_run(ok_script)
-        envs = {(tid, a): r[0][a] for tid, r in rendered.items() for a in "ABC"}
-        planned = OR.plan([t["task_id"] for t in tasks], 1, 7)
         fake, _, _ = OR.run(tasks, rendered, ORC, Adapter(FakeTransport(script), st), cfg, 1, 7)
-        with self.assertRaises(ValueError):
-            RL.admit_evidence(fake, planned, cfg, envs, rendered, ORC)         # simulated never admitted
+        for appr in (None, {"transport": "fake", "model_id": "fake-model", "approval": "x"},
+                     dict(self.APPROVED, approval="")):
+            with self.assertRaises(ValueError):                                # fake / no approved runtime
+                RL.admit_evidence(fake, cfg, tasks, rendered, ORC, appr)
         with self.assertRaises(TypeError):
-            RL.admit_evidence(fake, planned, cfg, envs)                        # oracle/rendered inputs required
-        rcfg = OR.freeze(tasks, rendered, ORC, st, 7, 1, transport="test-real-stub")
-        with self.assertRaises(ValueError):                                    # unapproved transport refused
-            OR.run(tasks, rendered, ORC, Adapter(RealStub(ok_script(tasks)), st), cfg, 1, 7)
-        real, _, _ = OR.run(tasks, rendered, ORC, Adapter(RealStub(ok_script(tasks)), st), rcfg, 1, 7)
-        adm, missing = RL.admit_evidence(real[:-2], planned, rcfg, envs, rendered, ORC)
-        self.assertEqual((len(adm), len(missing)), (16, 2))                  # missing is explicit
+            RL.admit_evidence(fake, cfg, tasks, rendered)                      # every input required
+        ft = FakeTransport(script)
+        for k, v in (("name", "test-real-stub"), ("is_real", True)):
+            with self.assertRaises(AttributeError):                            # no in-process relabelling
+                setattr(ft, k, v)
+        tasks, rendered, rcfg, st, real = self._real()
+        out = self.admit(real[:-2], rcfg, tasks, rendered)
+        self.assertEqual((len(out["admitted"]), len(out["missing"]), out["quarantined"]), (16, 2, {}))
+        self.assertEqual(out["resources"]["model_calls"], 16)
+        with self.assertRaises(ValueError):                                    # runtime must match manifest
+            self.admit(real, rcfg, tasks, rendered, approved=dict(self.APPROVED, model_id="other"))
         r0 = real[0]
         tx = r0["transcript"]
         forged_tx = [dict(tx[0], request_sha256="0" * 64)]
@@ -716,9 +734,10 @@ class Pipeline(unittest.TestCase):
         for bad in (dict(r0, input_tokens={"value": -1, "provenance": "reported"}),
                     dict(r0, input_tokens={"value": None, "provenance": "placeholder"}),
                     dict(r0, input_tokens={"value": 999, "provenance": "reported"}),
+                    dict(r0, cached_tokens={"value": 5, "provenance": "reported"}),
                     dict(r0, prompt_sha256="0" * 64), dict(r0, settings_sha256="x"),
                     dict(r0, model_identity={"value": "other", "provenance": "reported"}),
-                    dict(r0, repeat=5), dict(r0, error="boom"), dict(r0, extra=1),
+                    dict(r0, repeat=5), dict(r0, extra=1),
                     dict(r0, transcript=[]), dict(r0, transport="fake"),
                     dict(r0, transcript=forged_tx, transcript_sha256=RD.sha256(forged_tx)),
                     dict(r0, transcript=forged_out, transcript_sha256=RD.sha256(forged_out)),
@@ -726,32 +745,84 @@ class Pipeline(unittest.TestCase):
                     dict(r0, raw_output='{"x":1}'),
                     dict(r0, **{"class": "CORRECT" if r0["class"] != "CORRECT" else "OTHER"})):
             with self.assertRaises(ValueError):
-                RL.admit_evidence([bad], planned, rcfg, envs, rendered, ORC)
+                self.admit([bad], rcfg, tasks, rendered)
         with self.assertRaises(ValueError):
-            RL.admit_evidence([r0, r0], planned, rcfg, envs, rendered, ORC)
+            self.admit([r0, r0], rcfg, tasks, rendered)
         with self.assertRaises(ValueError):                                    # edited manifest, stale digest
-            RL.admit_evidence([r0], planned, dict(rcfg, k=2), envs, rendered, ORC)
+            self.admit([r0], dict(rcfg, k=2), tasks, rendered)
         self.assertTrue(RL.validate(dict(fake[0], input_tokens={"value": 1, "provenance": "reported"})))
 
-    def test_expansion_transcript_replays_for_admission(self):
-        tasks, rendered, cfg, st, _ = setup_run(lambda t: {})
+    def test_admission_binds_inputs_to_frozen_manifest(self):
+        """Substituted oracle, store, prompt, plan or task inputs (with matching transcripts) are refused."""
+        tasks, rendered, rcfg, st, real = self._real()
+        o2 = dict(ORC)
+        o2["D1"] = SC.oracle_from_dict(dict(T.DEV_ORACLES[0], tempting=[]))
+        bad_store = dict(rendered, D2=rendered["D2"][:3] + ({"x:t1": [{"id": "forged"}]},))
+        e0 = rendered["D1"][0]
+        bad_prompt = dict(rendered, D1=({**e0, "C": dict(e0["C"], question="other?")},) + rendered["D1"][1:])
+        for tk, rd, oc in ((tasks, rendered, o2), (tasks, bad_store, ORC), (tasks, bad_prompt, ORC),
+                           (tasks[::-1], rendered, ORC), (tasks[:-1], rendered, ORC),
+                           ([dict(tasks[0], question="other?")] + tasks[1:], rendered, ORC)):
+            with self.assertRaises(ValueError):
+                self.admit(real, rcfg, tk, rd, oc)
+        for forged in (dict(rcfg, seed=8), dict(rcfg, k=2), dict(rcfg, arms=["C", "B", "A"]),
+                       dict(rcfg, plan_sha256="0" * 64), dict(rcfg, oracles_sha256="0" * 64),
+                       dict(rcfg, stores_sha256={}), dict(rcfg, transport="fake")):
+            forged = dict(forged, sha256=RD.sha256({k: v for k, v in forged.items() if k != "sha256"}))
+            with self.assertRaises(ValueError):                                # re-digested forgery still refused
+                self.admit(real, forged, tasks, rendered)
+
+    def test_replay_does_not_trust_outcome_flags(self):
+        tasks, rendered, rcfg, st, real = self._real()
+        r0 = real[0]
+        for bad in (dict(r0, error="boom", **{"class": "INVALID", "status": None}),     # flag error, ok transcript
+                    dict(r0, truncated=True, **{"class": "INVALID", "status": None}),   # flag truncation
+                    dict(r0, stop="cap reached: x"), dict(r0, model_calls=2),
+                    dict(r0, expand_calls=1), dict(r0, expand_bytes=10),
+                    dict(r0, task_id="D2"), dict(r0, arm="B" if r0["arm"] != "B" else "C")):
+            with self.assertRaises(ValueError):
+                self.admit([bad], rcfg, tasks, rendered)
+
+    def test_terminal_sequence_and_expansion_counters(self):
         def sc(tasks):
             s = ok_script(tasks)
-            s[("D2", "C", 0)] = [Turn(expand="x:t1", input_tokens=5, output_tokens=1, model_identity="fake-model"),
+            s[("D2", "C", 0)] = [Turn(expand="x:t1", input_tokens=5, output_tokens=1, cached_tokens=2, model_identity="fake-model"),
                                  Turn(raw_output=resp("abstain", None, "unknown", []), input_tokens=5, output_tokens=1,
-                                      model_identity="fake-model")]
+                                      cached_tokens=3, model_identity="fake-model")]
             return s
-        rcfg = OR.freeze(tasks, rendered, ORC, st, 7, 1, transport="test-real-stub")
-        envs = {(tid, a): r[0][a] for tid, r in rendered.items() for a in "ABC"}
-        real, _, _ = OR.run(tasks, rendered, ORC, Adapter(RealStub(sc(tasks)), st), rcfg, 1, 7)
-        adm, _ = RL.admit_evidence(real, OR.plan([t["task_id"] for t in tasks], 1, 7), rcfg, envs, rendered, ORC)
+        tasks, rendered, rcfg, st, real = self._real(sc)
+        out = self.admit(real, rcfg, tasks, rendered)
         rec = next(r for r in real if (r["task_id"], r["arm"]) == ("D2", "C"))
-        self.assertEqual(len(rec["transcript"]), 2)
-        bad_exp = [dict(rec["transcript"][0], expansion={"handle": "x:t1", "rows": [{"id": "forged"}]}),
-                   rec["transcript"][1]]
+        self.assertEqual((len(rec["transcript"]), rec["expand_calls"], rec["cached_tokens"]["value"]), (2, 1, 5))
+        self.assertIn(rec, out["admitted"])
+        t0, t1 = rec["transcript"]
+        bad_exp = [dict(t0, expansion={"handle": "x:t1", "rows": [{"id": "forged"}]}), t1]
+        early_final = [dict(t0, response=dict(t0["response"], expand=None)), t1]      # output after a final turn
+        dropped_expansion = [{k: v for k, v in t0.items() if k != "expansion"}, t1]
+        for tx in (bad_exp, early_final, dropped_expansion, [t1], [t0, t1, t1]):
+            with self.assertRaises(ValueError):
+                self.admit([dict(rec, transcript=tx, transcript_sha256=RD.sha256(tx))], rcfg, tasks, rendered)
         with self.assertRaises(ValueError):
-            RL.admit_evidence([dict(rec, transcript=bad_exp, transcript_sha256=RD.sha256(bad_exp))],
-                              [("D2", "C", 0)], rcfg, envs, rendered, ORC)
+            self.admit([dict(rec, cached_tokens={"value": 4, "provenance": "reported"})], rcfg, tasks, rendered)
+
+    def test_failed_runs_quarantined_with_accounting(self):
+        def sc(tasks):
+            s = ok_script(tasks)
+            s[("D1", "C", 0)] = [Turn(error="provider refused", input_tokens=3, output_tokens=0, model_identity="fake-model")]
+            s[("D2", "C", 0)] = [Turn(expand="x:t1", input_tokens=5, output_tokens=1, model_identity="fake-model")] * 3
+            return s
+        tasks, rendered, rcfg, st, real = self._real(sc)
+        out = self.admit(real, rcfg, tasks, rendered)
+        q = out["quarantined"]
+        self.assertEqual(set(q), {("D1", "C", 0), ("D2", "C", 0)})
+        self.assertIn("provider refused", q[("D1", "C", 0)])
+        self.assertIn("turn limit exceeded", q[("D2", "C", 0)])
+        self.assertTrue(set(q) <= set(out["missing"]))
+        self.assertEqual(len(out["admitted"]) + len(out["missing"]), 18)
+        self.assertEqual(out["resources"]["model_calls"], sum(r["model_calls"] for r in real))
+        rq = next(r for r in real if (r["task_id"], r["arm"]) == ("D1", "C"))
+        with self.assertRaises(ValueError):                                     # hiding the failure is refused
+            self.admit([dict(rq, error=None)], rcfg, tasks, rendered)
 
 
 class CLI(unittest.TestCase):
@@ -832,11 +903,11 @@ TOY_DOC = {
 
 class LoaderAndDiagnostics(unittest.TestCase):
     def test_loader_on_invented_toy_doc(self):
-        policy, fx = cases.load_fixtures(copy.deepcopy(TOY_DOC), "toy-nonce-0123456789")
+        policy, fx = cases.load_fixtures(copy.deepcopy(TOY_DOC))
         f = fx["TX-01"]
         t = f["task"]
-        self.assertNotEqual(t["request_id"], "deadbeefdeadbeef")            # replaced by an opaque id
-        self.assertEqual(t["request_id"], RD.opaque_request_id("toy-nonce-0123456789", "TX-01"))
+        self.assertNotIn("request_id", t)                                   # not model-visible at all
+        self.assertEqual(f["fixture_request_id"], "deadbeefdeadbeef")       # offline record only
         self.assertEqual(t["requests"][1], ("lookup", "f2", "tier", "K", ("global",)))
         a = RD.render_task(t, f["world"], policy)
         b = RD.render_task(t, f["paired_world"], policy)
@@ -854,7 +925,7 @@ class LoaderAndDiagnostics(unittest.TestCase):
             bad = copy.deepcopy(TOY_DOC)
             mut(bad)
             with self.assertRaises(ValueError):
-                cases.load_fixtures(bad, "toy-nonce-0123456789")
+                cases.load_fixtures(bad)
 
     def test_secondary_diagnostics_descriptive(self):
         d = SC.diagnostics(resp("qualified", "admin_none@current", "source", ["d4"]), ORC["D4"])

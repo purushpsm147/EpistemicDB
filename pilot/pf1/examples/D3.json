@@ -25,7 +25,6 @@
   },
   "policy_version": "acl-v17",
   "principal": "p_emp",
-  "request_id": "9433b23ac96a6cfc",
   "request_time": "2026-12-06T00:00:00Z"
  },
  "B": {
@@ -54,7 +53,6 @@
   },
   "policy_version": "acl-v17",
   "principal": "p_emp",
-  "request_id": "9433b23ac96a6cfc",
   "request_time": "2026-12-06T00:00:00Z"
  },
  "C": {
@@ -103,7 +101,6 @@
   "policy_version": "acl-v17",
   "principal": "p_emp",
   "question": "Is any contractor in dept X an admin?",
-  "request_id": "9433b23ac96a6cfc",
   "request_time": "2026-12-06T00:00:00Z",
   "vocabulary": [
    "contractor_admin_none@current",

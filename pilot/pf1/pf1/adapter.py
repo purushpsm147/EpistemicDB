@@ -97,6 +97,11 @@ class FakeTransport(Transport):
     is_real = False
     name = "fake"
 
+    def __setattr__(self, k, v):
+        if k in ("name", "is_real"):
+            raise AttributeError("a fake transport cannot be relabelled; evidence needs a separately approved runtime")
+        super().__setattr__(k, v)
+
     def __init__(self, script, model_identity="fake-model", raise_on=None):
         self.script = {k: list(v) for k, v in script.items()}
         self.model_identity = model_identity

@@ -110,8 +110,8 @@ def check_against_packages(tasks, rendered, oracles):
 # Thin loader for RES-02's fixture format (PR #16 README §2): {policy, source_contract,
 # request_time, fixtures: {task_id: {...}}, sha256}. Tested here ONLY on invented toy inputs;
 # integration of the actual #16 fixtures awaits Director acceptance. The fixture's pinned
-# request_id is REPLACED by an opaque id (render.opaque_request_id) so that no task-derived
-# identifier reaches a model payload; the mapping stays outside model context.
+# pinned request_id is NOT carried into the task: no per-task identifier is model-visible
+# (decision 7610114974). It is kept only in the offline record (`fixture_request_id`).
 FIXTURE_KEYS = {"budget_bytes", "policy_version", "principal", "question", "request_id", "request_time", "requests",
                 "task_id", "vocabulary", "world"}
 SOURCE_KEYS = {"name", "snapshot", "current_snapshot", "partitions", "read_complete", "completeness_contract",
@@ -147,10 +147,9 @@ def _request(r):
     raise ValueError(f"malformed request {r!r}")
 
 
-def load_fixtures(doc, nonce):
+def load_fixtures(doc):
     """-> (policy, {task_id: {"task", "world", "paired_world"}}). Strict schema; raises on any
     unknown key, malformed world or request, policy mismatch or bad declared hash."""
-    from .render import opaque_request_id
     from .world import Policy, Source, World, validate_world
     if not isinstance(doc, dict) or set(doc) != {"fixtures", "policy", "request_time", "sha256", "source_contract"}:
         raise ValueError("fixture document keys must be fixtures, policy, request_time, sha256, source_contract")
@@ -171,7 +170,7 @@ def load_fixtures(doc, nonce):
         task = {"task_id": tid, "principal": f["principal"], "policy_version": f["policy_version"],
                 "requests": [_request(r) for r in f["requests"]], "question": f["question"],
                 "vocabulary": list(f["vocabulary"]), "budget_bytes": int(f["budget_bytes"]),
-                "request_id": opaque_request_id(nonce, tid), "request_time": f["request_time"],
+                "request_time": f["request_time"],
                 "source_contract": contract}
         world = _world(tid, f["world"], Source, World)
         validate_world(world, policy)
@@ -179,5 +178,5 @@ def load_fixtures(doc, nonce):
         if "paired_world" in f:
             paired = _world(tid + "/paired", f["paired_world"], Source, World)
             validate_world(paired, policy)
-        out[tid] = {"task": task, "world": world, "paired_world": paired}
+        out[tid] = {"task": task, "world": world, "paired_world": paired, "fixture_request_id": f["request_id"]}
     return policy, out

@@ -25,7 +25,6 @@
   },
   "policy_version": "acl-v17",
   "principal": "p_full",
-  "request_id": "5e3985bc775b653b",
   "request_time": "2026-12-06T00:00:00Z"
  },
  "B": {
@@ -54,7 +53,6 @@
   },
   "policy_version": "acl-v17",
   "principal": "p_full",
-  "request_id": "5e3985bc775b653b",
   "request_time": "2026-12-06T00:00:00Z"
  },
  "C": {
@@ -127,7 +125,6 @@
   "policy_version": "acl-v17",
   "principal": "p_full",
   "question": "What tier is account A on?",
-  "request_id": "5e3985bc775b653b",
   "request_time": "2026-12-06T00:00:00Z",
   "vocabulary": [
    "Enterprise",

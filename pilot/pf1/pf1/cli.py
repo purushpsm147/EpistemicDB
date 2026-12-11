@@ -127,8 +127,9 @@ def cmd_integrate(args):
                                     cfg, 1, 20261211)
     envs = {(tid, a): r[0][a] for tid, r in ren.items() for a in OR.ARMS}
     bad = [p for r in records for p in validate(r, cfg, envs)]
-    try:
-        admit_evidence(records, OR.plan(cfg["task_order"], 1, 20261211), cfg, envs, ren, ev_oracles)
+    try:                                       # fake transport: refused even with an "approval"
+        admit_evidence(records, cfg, ev, ren, ev_oracles, {"transport": "fake", "model_id": "fake-model",
+                                                             "approval": "none (simulated)"})
         refused = None
     except ValueError as e:
         refused = str(e)[:200]

@@ -62,7 +62,7 @@ OMIT_PREFIX = "Omitted for budget (authorized; not shown and not expandable): "
 EXPAND_PREFIX = "Expandable handles: "
 SCOPE_FIELDS = {"kind", "principal", "policy_version", "sources"}
 SIDE_FIELDS = {"id", "source", "snapshot", "value", "freshness"}
-HEADER_KEYS = {"principal", "policy_version", "request_id", "request_time", "budget_bytes", "expand_caps", "output_schema"}
+HEADER_KEYS = {"principal", "policy_version", "request_time", "budget_bytes", "expand_caps", "output_schema"}
 ENVELOPE_KEYS = {"C": HEADER_KEYS | {"question", "vocabulary", "items", "omitted_authorized_items",
                                     "expandable_handles", "instructions"},
                  "B": HEADER_KEYS | {"evidence", "instructions"},
@@ -71,14 +71,6 @@ ENVELOPE_KEYS = {"C": HEADER_KEYS | {"question", "vocabulary", "items", "omitted
 
 class OutOfBand(Exception):
     """A request that never produces a package (identical in all arms and hidden worlds)."""
-
-
-def opaque_request_id(nonce, task_id):
-    """Opaque per-task request id: unrecoverable without the run nonce, which stays outside every
-    model payload (it is held only in the frozen manifest)."""
-    if not isinstance(nonce, str) or len(nonce) < 16:
-        raise ValueError("nonce must be a string of at least 16 characters")
-    return sha256(nonce + "|" + task_id)[:16]
 
 
 def task_leaks(task, envelopes):
@@ -90,20 +82,17 @@ def task_leaks(task, envelopes):
     for arm, env in envelopes.items():
         text = canonical(env)
         leaks += [f"{arm}: {b!r}" for b in banned if b in text]
-    if task.get("request_id") in banned:
-        leaks.append("request_id is task-derived")
     return sorted(set(leaks))
 
 
 def min_envelope(principal):
     """S0 §0 / addendum: canonical UTF-8 length of the generic unknown envelope."""
-    return bytes_v1({"items": [{"kind": "unknown"}], "principal": principal, "request_id": "0" * 16,
+    return bytes_v1({"items": [{"kind": "unknown"}], "principal": principal,
                      "request_time": "2026-01-01T00:00:00Z"})
 
 
 def oob(reason, task):
-    return {"error": reason, "principal": task["principal"], "request_id": task["request_id"],
-            "request_time": task["request_time"]}
+    return {"error": reason, "principal": task["principal"], "request_time": task["request_time"]}
 
 
 # --------------------------------------------------------------------------- atoms
@@ -208,7 +197,7 @@ def expandable_handles(kept):
 
 # --------------------------------------------------------------------------- envelopes
 def _header(task):
-    return {"principal": task["principal"], "policy_version": task["policy_version"], "request_id": task["request_id"],
+    return {"principal": task["principal"], "policy_version": task["policy_version"],
             "request_time": task["request_time"], "budget_bytes": task["budget_bytes"], "expand_caps": EXPAND_CAPS,
             "output_schema": OUTPUT_SCHEMA}
 
@@ -311,7 +300,10 @@ def select(task, facts, store):
 
 def render_task(task, world, policy):
     """-> (envelopes{A,B,C}, kept, omitted, store). Out-of-band outcomes return the same
-    error envelope for every arm with kept=omitted=[] and an empty store."""
+    error envelope for every arm with kept=omitted=[] and an empty store. A task carrying a
+    request_id is refused: no per-task request identifier is model-visible (decision 7610114974)."""
+    if "request_id" in task:
+        raise ValueError("tasks must not carry a request_id: no per-task identifier is model-visible")
     if task["budget_bytes"] < min_envelope(task["principal"]):
         e = oob("budget_below_minimum", task)
         return {"A": e, "B": e, "C": e}, [], [], {}

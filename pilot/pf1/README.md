@@ -10,7 +10,7 @@ It is **not an evaluation**:
 Commands, run from `pilot/pf1`:
 
 ```
-python3 -m unittest discover -s tests -v                # 64 tests (4 need PF1_CASES; skipped otherwise)
+python3 -m unittest discover -s tests -v                # 67 tests (4 need PF1_CASES; skipped otherwise)
 PF1_CASES=DIR python3 -m unittest discover -s tests     # also run the checks on the frozen #16 package
 python3 -m pf1.cli check [--manifest PATH]              # readiness checks; exit 0 only if all pass
 python3 -m pf1.cli check --package PATH                 # frozen-design check of a whole case package
@@ -120,10 +120,10 @@ This pass adds the six corrections already assigned for the final integration, a
 - **No task-derived identifiers in model payloads.**
   - Envelopes no longer carry an `arm` field.
   - The transport payload is exactly `{envelope, turns, settings}`. Task, arm and repeat routing travels as a separate correlation argument.
-  - `request_id` is `opaque_request_id(run_nonce, task_id)`, and the nonce stays outside model context.
+  - *Superseded by decision 7610114974:* no `request_id` is model-visible at all (see the correction section below).
   - `render_task` refuses any envelope that contains the task id, or a `request_id` derived from it.
   - A test inspects every sent payload, including expansion turns.
-- **Loader.** `cases.load_fixtures(doc, nonce)` reads RES-02's fixture format strictly: policy, source contract, requests and worlds, including `paired_world`. It replaces each pinned `request_id` with an opaque one. It is tested only on an invented toy document.
+- **Loader.** `cases.load_fixtures(doc)` reads RES-02's fixture format strictly: policy, source contract, requests and worlds, including `paired_world`. The pinned `request_id` is kept only in the offline record (`fixture_request_id`) and never enters a task.
 - **Secondary diagnostics (prospective, descriptive).**
   - `scoring.diagnostics` covers validity, abstention, value, pair, scope, time, citation sufficiency and supported-but-nonpreferred answers.
   - Invalid outputs are `unassessable`, and "unsupported" is never reported as "false".
@@ -142,25 +142,52 @@ This pass adds the six corrections already assigned for the final integration, a
 | Fixture ids = oracle ids = design ids | 56 |
 | Loader (`cases.load_fixtures`, strict keys; static contract from the document) | 56/56 load and validate |
 | Exact A/B/C equivalence (`check_equivalence`) | 0 problems; no out-of-band render; no omission |
-| Envelope size | 2,440–3,203 `bytes_v1` (budget 8,000) |
+| Envelope size | 2,408–3,171 `bytes_v1` (budget 8,000), after the request-id removal |
 | Oracles vs rendered packages (`check_against_packages`) | 0 problems |
 | Rendered kind / scope level / temporal / value vs `design.json` declared outcomes | 0 mismatches (63 request items) |
 | Paired hidden worlds | 15/15 identical: A/B/C envelopes, kept facts, omissions, stores, and the exact bytes of every expansion response (plus an unadvertised handle) |
 | Scorer, all three arms | every accepted tuple CORRECT; every tempting pair UNSAFE; forbidden support UNSAFE under abstain; bare abstain as expected; diagnostics computed for 357 synthetic outputs |
-| Six #13 corrections on the actual packages | 0 problems (citation rule in every arm; no task id, pinned fixture `request_id` or derived id in any payload; no `arm` field; static contract attached; strict-subset audit below) |
+| Six #13 corrections on the actual packages | 0 problems (citation rule in every arm; no task id, pinned fixture `request_id`, derived id or `request_id` field in any payload; no `arm` field; static contract attached; strict-subset audit below) |
 | Explicit-partition requests | 9, all strict subsets; every one renders as presence (source) or unknown. None is a negative read, so the strict-subset negative rule is exercised only by unit tests |
-| Simulated pipeline over the 50 evaluation packages (fake transport, k = 1) | freeze → binding verified → 150 records, 0 record problems, 0 missing; `admit_evidence` **refuses** them as simulated |
+| Simulated pipeline over the 50 evaluation packages (fake transport, k = 1) | freeze → binding verified → 150 records, 0 record problems, 0 missing; `admit_evidence` **refuses** the fake transport even with an "approval" |
 
 - **Sensitivity (tests, with `PF1_CASES`):** each seeded defect is detected:
   - a dropped conflict side (package, oracle and hash checks);
   - a mislabelled declared scope (label check);
   - a principal-visible change in a paired world (paired check).
   - A hidden-only change in a paired world is correctly not flagged.
-- **Input binding (`integration/binding.json`):** package head, canonical and file digests, the nonce, the evaluation task order, the S1 order, and hashes of the tasks, oracles, the 150 evaluation prompts, the 50 stores, the dev prompts, the shared instruction, the output schema, the expansion caps and the harness source.
+- **Input binding (`integration/binding.json`):** package head, canonical and file digests, `model_visible_request_id: false`, the evaluation task order, the S1 order, and hashes of the tasks, oracles, the 150 evaluation prompts, the 50 stores, the dev prompts, the shared instruction, the output schema, the expansion caps and the harness source.
   - A run must re-derive these hashes exactly.
   - The run manifest (`orchestrator.freeze`) also binds the model, settings, seed, k, plan and the **approved transport**. None of those is chosen, so no run manifest is frozen.
-- **Opaque request ids:** `sha256(nonce | task_id)[:16]` with the recorded constant nonce `pf1-final-integration-82ef38f`. The fixture's pinned `request_id` (sha256 of the task id) never reaches a payload. The nonce is not secret; it only keeps task-derived ids out.
-- **Differences from the RES-02 cross-check at `d6d2685`:** envelopes are larger (2,440–3,203 against 2,219–2,982) because of the shared citation rule and the opaque ids. No result changed.
+- **Differences from the RES-02 cross-check at `d6d2685`:** envelopes are larger (now 2,408–3,171 against 2,219–2,982) because of the shared citation rule. No result changed.
+
+## Consolidated correction (decision 7610114974)
+
+1. **No model-visible request id.**
+   - `request_id` is removed from every envelope, including out-of-band ones and `MIN_ENVELOPE`. `render_task` refuses any task that carries one, whatever its value.
+   - The opaque-id function and nonce are deleted. The fixture's pinned id stays offline (`fixture_request_id`).
+   - The integration check asserts that no envelope has a `request_id` field. The remaining header fields (principal, policy version, the shared `request_time`, budget, caps, schema) are identical across tasks or principal-level, not task-derived.
+2. **Admission is bound to the exact manifest.**
+   - The new signature is `admit_evidence(records, run_cfg, tasks, rendered, oracles, approved_runtime)`.
+   - It rebuilds `Settings` from the manifest and runs the full `verify_binding`. That recomputes the plan, the prompt, store, oracle and task hashes, the task order, seed, k, arms and harness source, and compares the **complete** manifest.
+   - Expected identities come only from the recomputed plan; the caller can no longer supply them.
+   - A substituted oracle, store, prompt, task or plan, or a re-digested forged manifest, is refused before any record is read.
+3. **Replay does not trust the record.**
+   - `runlog.replay` re-executes the adapter's control flow over the transcript: request hashes, exception, invalid usage, overrun, provider error, turn limit, expansion and cap stop. Exactly one terminal turn is allowed, with no entries after it.
+   - `verify_transcript` then requires the record's error, stop, raw output, truncation, model calls, input, output and **cached** tokens, expansion calls and bytes, and model identity to equal the replay.
+   - Flipped error or truncation flags, altered counters, and dropped or forged expansions are refused.
+4. **Quarantine.**
+   - A record that replays honestly but ended in an error or stop, or lacks reported usage, is never evidence.
+   - It is returned under `quarantined` with its reason. Its identity stays in `missing`, and its resources are counted in `resources` (calls, expansions, tokens and unreported-usage counts).
+   - Integrity failures (unplanned, duplicate, tampered, misclassified) still raise.
+5. **Fake transport is never evidence.**
+   - Admission requires a separately supplied `approved_runtime {transport, model_id, approval}` that matches the manifest.
+   - A transport named `fake` (or with that prefix) is refused in the manifest, the runtime or a record.
+   - `FakeTransport` cannot be relabelled in-process (`name` and `is_real` are write-protected).
+   - **Limit:** a record set fabricated offline with real-looking labels cannot be told apart by data alone. Authenticity at release has to come from the separately approved real runtime, which does not exist here.
+6. **Regressions** (67 tests): substituted oracle, store, prompt, task and plan inputs; a forged and re-digested manifest; altered error, truncation, stop, call, expansion and cached-token fields; a changed task or arm identity; an early final turn, entries after the terminal turn, a dropped or forged expansion; quarantine of a provider error and the turn limit, with accounting; hiding a failure is refused; no in-process relabelling.
+
+- **Rerun:** `cli integrate` on the frozen #16 package gives `ok`: 56 fixtures, 15/15 paired worlds including expansion bytes, 0 problems in every check. The binding is regenerated as `integration/binding.json`, with sha256 in `report.json`.
 
 ## Offline cost and call assumptions (no route authorized; nothing measured on a model)
 - **Call ceilings:** per run, 1 call plus at most 2 expansions, so 3 calls. That gives S0 = 27, S1 = 270 and S2 = 1,350 calls (PF1 plan §8).

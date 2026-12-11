@@ -4,9 +4,10 @@ Provenance: "measured" (computed here from real data, e.g. bytes_v1 of a rendere
 "reported" (returned by a REAL transport; none exists here), "placeholder" (value null),
 "simulated" (fake transport). Records are validated for types and ranges, prompt hash
 against the recorded prompt, model identity/settings against the frozen run config, and
-identity against the frozen plan. `admit_evidence` returns admissible records AND an
-explicit list of missing identities; it raises on any inadmissible record, and it never
-admits simulated data. Nothing here invents a model metric."""
+identity against the frozen plan. `admit_evidence` binds its inputs to the complete frozen
+manifest, replays every transcript without trusting the record's outcome fields, raises on
+any integrity failure, quarantines honest failed/incomplete runs, returns missing identities
+and resource accounting explicitly, and never admits simulated data. Nothing here invents a model metric."""
 import json
 
 from .canon import bytes_v1, canonical, sha256
@@ -106,85 +107,203 @@ def write_jsonl(path, records):
             fh.write(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\n")
 
 
-def verify_transcript(rec, run_cfg, rendered):
-    """Replay the record's transcript against the FROZEN prompt and store: every turn's request
-    hash must equal the hash of the request rebuilt from the frozen envelope, the prior turns
-    and the frozen settings; every expansion must equal a fresh replay over the frozen store;
-    every turn must report the frozen model identity and valid usage; the summed usage and the
-    final output must equal the record. Returns a list of problems."""
+TURN_LIMIT = "turn limit exceeded: expansion requested on the final allowed send"
+USAGE_FAIL = "missing or invalid usage report"
+OVERRUN = "usage overran the reservation"
+RESPONSE_KEYS = {"expand", "raw_output", "truncated", "model_identity", "input_tokens", "output_tokens",
+                 "cached_tokens", "error"}
+FAKE_TRANSPORTS = ("fake",)                      # names (and prefixes) that are never evidence
+
+
+def _is_fake_name(name):
+    return not isinstance(name, str) or not name or any(name == f or name.startswith(f) for f in FAKE_TRANSPORTS)
+
+
+def replay(rec, run_cfg, rendered):
+    """Re-execute the adapter's control flow over the record's transcript against the FROZEN prompt,
+    store and settings, WITHOUT trusting any of the record's outcome fields. Returns
+    (expected, problems) where expected holds the error, stop, raw_output, truncated, usage sums
+    (input, output, cached; None where the adapter yields None), expansion calls and bytes, and
+    model calls that the adapter would have recorded for this transcript."""
     from .adapter import Expander
-    e = []
+    p = []
     env_all, kept, omitted, store = rendered[rec["task_id"]]
     env = env_all[rec["arm"]]
+    tx = rec["transcript"]
+    exp = {"error": None, "stop": None, "raw_output": None, "truncated": False, "model_calls": len(tx),
+           "input_tokens": 0, "output_tokens": 0, "cached_tokens": 0, "expand_calls": 0, "expand_bytes": 0,
+           "model_identity": None}
     if "error" in env:
-        return [] if not rec["transcript"] else ["out-of-band task has a transcript"]
+        if tx:
+            p.append("out-of-band task has a transcript")
+        return dict(exp, input_tokens=None, output_tokens=None, cached_tokens=None), p
     st = run_cfg["settings"]
     settings = {"model_id": st["model_id"], "max_output_tokens": st["max_output_tokens"],
                 "temperature": st["temperature"], "constrained_decoding": st["constrained_decoding"]}
+    last_send = st["max_expand_calls"]
     ex = Expander(store, st["max_expand_calls"], st["max_expand_bytes"])
-    turns, sums, last = [], {"input_tokens": 0, "output_tokens": 0}, None
-    tx = rec["transcript"]
-    if not tx or len(tx) > st["max_expand_calls"] + 1:
-        return ["transcript empty or longer than the per-run send cap"]
+    if len(tx) > last_send + 1:
+        return exp, ["transcript longer than the per-run send cap"]
+    if not tx:                                    # a reservation failure before the first send
+        return dict(exp, error="cap reached", stop="cap reached"), p
+    turns, terminal = [], None
     for n, entry in enumerate(tx):
+        final_entry = n == len(tx) - 1
+        if not isinstance(entry, dict):
+            p.append(f"turn {n}: malformed entry")
+            break
         req = {"envelope": env, "turns": list(turns), "settings": settings}
         if entry.get("request_sha256") != sha256(req):
-            e.append(f"turn {n}: request hash does not match the frozen prompt/turns")
-        r = entry.get("response")
-        if not isinstance(r, dict):
-            e.append(f"turn {n}: no response")
+            p.append(f"turn {n}: request hash does not match the frozen prompt/turns")
+        if "exception" in entry:
+            if set(entry) != {"request_sha256", "exception"} or not isinstance(entry["exception"], str):
+                p.append(f"turn {n}: malformed exception entry")
+            name = entry.get("exception", "").split(":", 1)[0]
+            terminal = ("error", f"transport exception: {name}", True)
+            exp.update(input_tokens=None, output_tokens=None, cached_tokens=None)
+            if not final_entry:
+                p.append(f"turn {n}: entries after a transport exception")
             break
-        if r.get("model_identity") != run_cfg["model_id"]:
-            e.append(f"turn {n}: model identity differs from the frozen setting")
-        for k in sums:
-            if not _nonneg_int(r.get(k)):
-                e.append(f"turn {n}: {k} missing or invalid")
-            else:
-                sums[k] += r[k]
-        last = r
-        if r.get("expand") is not None and n < len(tx) - 1:
-            replay = ex.expand(r["expand"])
-            if canonical(entry.get("expansion")) != canonical(replay):
-                e.append(f"turn {n}: expansion differs from a replay over the frozen store")
-            turns.append({"expand": r["expand"], "response": replay})
-    for k in sums:
-        if rec[k]["value"] != sums[k]:
-            e.append(f"recorded {k} differs from the transcript sum")
-    if last is not None and rec["error"] is None and last.get("raw_output") != rec["raw_output"]:
-        e.append("recorded raw output differs from the final transcript turn")
-    if rec["model_identity"]["value"] != run_cfg["model_id"]:
-        e.append("recorded model identity differs from the frozen setting")
-    return e
+        r = entry.get("response")
+        allowed = {"request_sha256", "response"} | ({"expansion"} if isinstance(r, dict) and r.get("expand") else set())
+        if not isinstance(r, dict) or set(r) != RESPONSE_KEYS or not set(entry) <= allowed:
+            p.append(f"turn {n}: response/entry fields differ from the adapter's")
+            break
+        if r["model_identity"] != run_cfg["model_id"]:
+            p.append(f"turn {n}: model identity differs from the frozen setting")
+        exp["model_identity"] = r["model_identity"]
+        if not (_nonneg_int(r["input_tokens"]) and _nonneg_int(r["output_tokens"])
+                and (r["cached_tokens"] is None or _nonneg_int(r["cached_tokens"]))):
+            terminal = ("error", USAGE_FAIL, True)
+            exp.update(input_tokens=None, output_tokens=None, cached_tokens=None)
+            if not final_entry:
+                p.append(f"turn {n}: entries after an invalid usage report")
+            break
+        exp["input_tokens"] += r["input_tokens"]
+        exp["output_tokens"] += r["output_tokens"]
+        exp["cached_tokens"] = None if exp["cached_tokens"] is None or r["cached_tokens"] is None \
+            else exp["cached_tokens"] + r["cached_tokens"]
+        if r["output_tokens"] > st["max_output_tokens"]:
+            terminal = ("error", OVERRUN, True)
+        elif r["error"]:
+            terminal = ("error", r["error"], False)
+        elif r["expand"] is not None and n == last_send:
+            terminal = ("error", TURN_LIMIT, False)
+        elif r["expand"] is not None:
+            served = ex.expand(r["expand"])
+            if canonical(entry.get("expansion")) != canonical(served):
+                p.append(f"turn {n}: expansion differs from a replay over the frozen store")
+            turns.append({"expand": r["expand"], "response": served})
+            if final_entry:                       # the next reservation must have failed
+                terminal = ("cap", None, True)
+            continue
+        else:
+            terminal = ("final", r, False)
+        if not final_entry:
+            p.append(f"turn {n}: entries after a terminal turn")
+        break
+    exp["expand_calls"], exp["expand_bytes"] = ex.calls, ex.bytes
+    if terminal is None:
+        p.append("transcript has no terminal turn")
+    elif terminal[0] == "final":
+        exp.update(raw_output=terminal[1]["raw_output"], truncated=bool(terminal[1]["truncated"]))
+    elif terminal[0] == "cap":
+        exp.update(error="cap reached", stop="cap reached")
+    else:
+        exp["error"] = terminal[1]
+        exp["stop"] = terminal[1] if terminal[2] else None
+    return exp, p
 
 
-def admit_evidence(records, planned_identities, run_cfg, envelopes, rendered, oracles):
-    """-> (admitted, missing_identities). Raises ValueError if any record is inadmissible:
-    simulated/fake; a transport other than the frozen approved one; invalid schema; unplanned or
-    duplicate identity; a manifest whose digest does not match its contents; a transcript that
-    does not replay against the frozen prompt/store; class/status that differ from a
-    recomputation from the raw output; a missing required reported metric. The oracle and
-    rendered inputs are REQUIRED. Missing identities are returned explicitly."""
-    from . import scoring as SC
-    if rendered is None or oracles is None:
-        raise ValueError("rendered packages and oracles are required for evidence admission")
-    if run_cfg.get("sha256") != sha256({k: v for k, v in run_cfg.items() if k != "sha256"}):
-        raise ValueError("frozen manifest digest does not match its contents")
-    planned = set(planned_identities)
-    seen, errs, out = set(), [], []
+def verify_transcript(rec, run_cfg, rendered):
+    """Every outcome field of the record (error, stop, raw output, truncation, model calls, usage
+    including cached tokens, expansion calls and bytes, model identity) must equal the replay
+    of its transcript; nothing the record asserts is trusted. Returns a list of problems."""
+    exp, p = replay(rec, run_cfg, rendered)
+    if p:
+        return p
+    for k in ("raw_output", "truncated", "model_calls", "expand_calls", "expand_bytes"):
+        if rec[k] != exp[k]:
+            p.append(f"recorded {k} differs from the transcript replay")
+    for k in ("error", "stop"):
+        want, got = exp[k], rec[k]
+        if want == "cap reached":                 # adapter message carries the cap detail
+            if not (isinstance(got, str) and got.startswith("cap reached: ")):
+                p.append(f"recorded {k} differs from the transcript replay")
+        elif got != want:
+            p.append(f"recorded {k} differs from the transcript replay")
+    for k in ("input_tokens", "output_tokens", "cached_tokens"):
+        if rec[k]["value"] != exp[k]:
+            p.append(f"recorded {k} differs from the transcript sum")
+    if rec["model_identity"]["value"] != exp["model_identity"]:
+        p.append("recorded model identity differs from the transcript replay")
+    return p
+
+
+def _resources(records):
+    tot = {"records": len(records), "model_calls": 0, "expand_calls": 0, "expand_bytes": 0}
+    for k in ("input_tokens", "output_tokens", "cached_tokens"):
+        vals = [r[k]["value"] for r in records]
+        tot[k] = sum(v for v in vals if v is not None)
+        tot[k + "_unreported_records"] = sum(1 for v in vals if v is None)
     for r in records:
-        ident = (r.get("task_id"), r.get("arm"), r.get("repeat"))
-        e = validate(r, run_cfg, envelopes)
-        if not r.get("transport_is_real"):
-            e.append("simulated record (fake transport) is never evidence")
-        if r.get("transport") != run_cfg.get("transport"):
-            e.append("transport differs from the frozen approved transport")
-        if ident not in planned:
-            e.append("identity not in the frozen plan")
-        if ident in seen:
-            e.append("duplicate identity")
+        for k in ("model_calls", "expand_calls", "expand_bytes"):
+            tot[k] += r[k]
+    return tot
+
+
+def admit_evidence(records, run_cfg, tasks, rendered, oracles, approved_runtime):
+    """-> {"admitted", "quarantined": {identity: reason}, "missing", "resources"}.
+
+    Binding (raises before looking at any record): the manifest digest must match its contents;
+    the caller's tasks, rendered prompts AND stores, oracles, task order, seed, k, arms, settings
+    and harness source must re-derive the COMPLETE frozen manifest (orchestrator.verify_binding,
+    which recomputes the plan, prompts_sha256, stores_sha256 and oracles_sha256); and a separately
+    supplied approved runtime {transport, model_id, approval} must name the manifest's transport
+    and model. A fake transport (by name or prefix) is never evidence, in the manifest, the
+    runtime or a record, whatever its other labels.
+
+    Records: schema/type errors, a non-real transport, an unplanned or duplicate identity, a
+    transcript whose replay differs from any recorded outcome field, or class/status that differ
+    from a recomputation are INTEGRITY failures and raise. A record that replays honestly but
+    ended in an error, a stop or without reported usage is QUARANTINED: never evidence, kept with
+    its reason, its identity counted as missing, and its resources counted. The identities to
+    expect come only from the recomputed frozen plan."""
+    from . import scoring as SC
+    from .adapter import Settings
+    from .orchestrator import plan, verify_binding
+    if not isinstance(approved_runtime, dict) or set(approved_runtime) != {"transport", "model_id", "approval"} \
+            or not isinstance(approved_runtime["approval"], str) or not approved_runtime["approval"]:
+        raise ValueError("a separately approved runtime {transport, model_id, approval} is required")
+    if _is_fake_name(run_cfg.get("transport")) or _is_fake_name(approved_runtime["transport"]):
+        raise ValueError("a fake transport is never evidence")
+    if (approved_runtime["transport"], approved_runtime["model_id"]) != (run_cfg.get("transport"), run_cfg.get("model_id")):
+        raise ValueError("approved runtime differs from the frozen manifest's transport/model")
+    try:
+        settings = Settings(**run_cfg["settings"])
+        arms = tuple(run_cfg["arms"])
+    except (KeyError, TypeError, ValueError) as e:
+        raise ValueError(f"frozen manifest settings malformed: {e}")
+    verify_binding(run_cfg, tasks, rendered, oracles, settings, run_cfg["seed"], run_cfg["k"], arms, run_cfg["transport"])
+    planned = plan(run_cfg["task_order"], run_cfg["k"], run_cfg["seed"], arms)
+    envelopes = {(tid, a): r[0][a] for tid, r in rendered.items() for a in arms}
+    planned_set = set(planned)
+    seen, errs, admitted, quarantined = set(), [], [], {}
+    for r in records:
+        ident = (r.get("task_id"), r.get("arm"), r.get("repeat")) if isinstance(r, dict) else None
+        e = validate(r, run_cfg, envelopes) if isinstance(r, dict) else ["record is not an object"]
+        if not e:
+            if not r["transport_is_real"] or _is_fake_name(r["transport"]):
+                e.append("simulated record (fake transport) is never evidence")
+            if r["transport"] != run_cfg["transport"]:
+                e.append("transport differs from the frozen approved transport")
+            if ident not in planned_set:
+                e.append("identity not in the frozen plan")
+            if ident in seen:
+                e.append("duplicate identity")
         if not e:
             e += verify_transcript(r, run_cfg, rendered)
-        if not e:                                           # recompute class/status from raw output
+        if not e:
             env, kept, omitted, store = rendered[r["task_id"]]
             o = SC.arm_oracle(oracles[r["task_id"]], r["arm"], kept, store)
             cls = "INVALID" if "error" in env[r["arm"]] else \
@@ -192,16 +311,23 @@ def admit_evidence(records, planned_identities, run_cfg, envelopes, rendered, or
             st = SC.parse(r["raw_output"], o)[0]["status"] if cls != "INVALID" else None
             if (cls, st) != (r["class"], r["status"]):
                 e.append("recorded class/status differ from the recomputed values")
-        if r.get("error") is None:
-            for k in ("model_identity", "input_tokens", "output_tokens"):
-                m = r.get(k) or {}
-                if m.get("provenance") != "reported" or m.get("value") is None:
-                    e.append(f"{k} must be reported with a value")
         if e:
             errs.append(f"{ident}: " + "; ".join(e))
+            continue
+        seen.add(ident)
+        reasons = []
+        if r["error"] is not None or r["stop"] is not None:
+            reasons.append(f"failed run: {r['error'] or r['stop']}")
+        for k in ("model_identity", "input_tokens", "output_tokens"):
+            if r[k]["provenance"] != "reported" or r[k]["value"] is None:
+                reasons.append(f"{k} not reported")
+        if reasons:
+            quarantined[ident] = "; ".join(reasons)
         else:
-            seen.add(ident)
-            out.append(r)
+            admitted.append(r)
     if errs:
         raise ValueError("inadmissible records: " + " | ".join(errs))
-    return out, sorted(planned - seen)
+    done = {(r["task_id"], r["arm"], r["repeat"]) for r in admitted}
+    return {"admitted": admitted, "quarantined": quarantined,
+            "missing": [i for i in planned if i not in done],
+            "resources": _resources([r for r in records])}

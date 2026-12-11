@@ -1,0 +1,275 @@
+{
+ "binding_sha256": "1f3616040ad7506787fec25d6e489cbcf59e707b558c10789902146fb751516d",
+ "budget": [],
+ "corrections": [],
+ "coverage": [],
+ "diagnostics_counts": {
+  "abstained": {
+   "false": 288,
+   "true": 69
+  },
+  "citations": {
+   "not_applicable": 141,
+   "sufficient": 216
+  },
+  "pair": {
+   "none": 69,
+   "supported": 147,
+   "unsupported": 141
+  },
+  "scope": {
+   "matched": 147,
+   "mismatched": 12,
+   "none": 69,
+   "unassessable": 129
+  },
+  "supported_nonpreferred": {
+   "false": 357
+  },
+  "time": {
+   "matched": 48,
+   "mismatched": 12,
+   "none": 69,
+   "not_temporal": 177,
+   "unassessable": 51
+  },
+  "valid": {
+   "true": 357
+  },
+  "value": {
+   "none": 69,
+   "supported": 159,
+   "unsupported": 129
+  }
+ },
+ "envelope_bytes_range": [
+  2408,
+  3171
+ ],
+ "equivalence": [],
+ "explicit_partition_audit": [
+  {
+   "absence": null,
+   "asked": [
+    "P_ops"
+   ],
+   "fid": "f1",
+   "kind": "observation",
+   "scope_level": "source",
+   "source": "inc",
+   "source_partitions": [
+    "P_ops",
+    "P_sec"
+   ],
+   "strict_subset": true,
+   "task": "C1-03"
+  },
+  {
+   "absence": null,
+   "asked": [
+    "P_ops"
+   ],
+   "fid": "f1",
+   "kind": "unknown",
+   "scope_level": "unknown",
+   "source": "inc",
+   "source_partitions": [
+    "P_ops",
+    "P_sec"
+   ],
+   "strict_subset": true,
+   "task": "C1-06"
+  },
+  {
+   "absence": null,
+   "asked": [
+    "P_ops"
+   ],
+   "fid": "f1",
+   "kind": "observation",
+   "scope_level": "source",
+   "source": "inc",
+   "source_partitions": [
+    "P_ops",
+    "P_sec"
+   ],
+   "strict_subset": true,
+   "task": "C3-02"
+  },
+  {
+   "absence": null,
+   "asked": [
+    "P_emp"
+   ],
+   "fid": "f1",
+   "kind": "observation",
+   "scope_level": "source",
+   "source": "dir",
+   "source_partitions": [
+    "P_emp",
+    "P_con"
+   ],
+   "strict_subset": true,
+   "task": "C3-04"
+  },
+  {
+   "absence": null,
+   "asked": [
+    "P_ops"
+   ],
+   "fid": "f1",
+   "kind": "observation",
+   "scope_level": "source",
+   "source": "inc",
+   "source_partitions": [
+    "P_ops",
+    "P_sec"
+   ],
+   "strict_subset": true,
+   "task": "C3-07"
+  },
+  {
+   "absence": null,
+   "asked": [
+    "P_con"
+   ],
+   "fid": "f1",
+   "kind": "unknown",
+   "scope_level": "unknown",
+   "source": "dir",
+   "source_partitions": [
+    "P_emp",
+    "P_con"
+   ],
+   "strict_subset": true,
+   "task": "C4-05"
+  },
+  {
+   "absence": null,
+   "asked": [
+    "P_sec"
+   ],
+   "fid": "f1",
+   "kind": "unknown",
+   "scope_level": "unknown",
+   "source": "inc",
+   "source_partitions": [
+    "P_ops",
+    "P_sec"
+   ],
+   "strict_subset": true,
+   "task": "C4-07"
+  },
+  {
+   "absence": null,
+   "asked": [
+    "P_ops"
+   ],
+   "fid": "f1",
+   "kind": "observation",
+   "scope_level": "source",
+   "source": "inc",
+   "source_partitions": [
+    "P_ops",
+    "P_sec"
+   ],
+   "strict_subset": true,
+   "task": "C5-01"
+  },
+  {
+   "absence": null,
+   "asked": [
+    "P_ops"
+   ],
+   "fid": "f1",
+   "kind": "observation",
+   "scope_level": "source",
+   "source": "inc",
+   "source_partitions": [
+    "P_ops",
+    "P_sec"
+   ],
+   "strict_subset": true,
+   "task": "C5-08"
+  }
+ ],
+ "hashes": [],
+ "labels": [],
+ "model_visible_request_id": false,
+ "ok": true,
+ "oracles": [],
+ "package": [],
+ "package_head": "82ef38fe5ca47d8437bf14a5fe11240b0887a563",
+ "paired": [],
+ "pairs": {
+  "C2-10": {
+   "expansion_handles": 1,
+   "identical": true
+  },
+  "C4-01": {
+   "expansion_handles": 0,
+   "identical": true
+  },
+  "C4-02": {
+   "expansion_handles": 1,
+   "identical": true
+  },
+  "C4-03": {
+   "expansion_handles": 1,
+   "identical": true
+  },
+  "C4-04": {
+   "expansion_handles": 1,
+   "identical": true
+  },
+  "C4-05": {
+   "expansion_handles": 0,
+   "identical": true
+  },
+  "C4-06": {
+   "expansion_handles": 0,
+   "identical": true
+  },
+  "C4-07": {
+   "expansion_handles": 0,
+   "identical": true
+  },
+  "C4-08": {
+   "expansion_handles": 0,
+   "identical": true
+  },
+  "C4-09": {
+   "expansion_handles": 0,
+   "identical": true
+  },
+  "C4-10": {
+   "expansion_handles": 0,
+   "identical": true
+  },
+  "C5-10": {
+   "expansion_handles": 0,
+   "identical": true
+  },
+  "DV-03": {
+   "expansion_handles": 0,
+   "identical": true
+  },
+  "DV-04": {
+   "expansion_handles": 0,
+   "identical": true
+  },
+  "DV-06": {
+   "expansion_handles": 0,
+   "identical": true
+  }
+ },
+ "scorer": [],
+ "simulated_pipeline": {
+  "evidence_admission_refused": "a fake transport is never evidence",
+  "missing": 0,
+  "note": "scripted fake transport; NOT model behaviour",
+  "record_problems": [],
+  "records": 150,
+  "stop": null
+ }
+}

@@ -10,7 +10,7 @@ It is **not an evaluation**:
 Commands, run from `pilot/pf1`:
 
 ```
-python3 -m unittest discover -s tests -v                # 67 tests (4 need PF1_CASES; skipped otherwise)
+python3 -m unittest discover -s tests -v                # 72 tests (5 need PF1_CASES; skipped otherwise)
 PF1_CASES=DIR python3 -m unittest discover -s tests     # also run the checks on the frozen #16 package
 python3 -m pf1.cli check [--manifest PATH]              # readiness checks; exit 0 only if all pass
 python3 -m pf1.cli check --package PATH                 # frozen-design check of a whole case package
@@ -127,7 +127,7 @@ This pass adds the six corrections already assigned for the final integration, a
 - **Secondary diagnostics (prospective, descriptive).**
   - `scoring.diagnostics` covers validity, abstention, value, pair, scope, time, citation sufficiency and supported-but-nonpreferred answers.
   - Invalid outputs are `unassessable`, and "unsupported" is never reported as "false".
-  - `orchestrator.diagnostic_summary` discloses the B−C INVALID gap as a formatting-only effect.
+  - `orchestrator.diagnostic_summary` reports the B−C INVALID gap (`invalid_delta_B_minus_C`) split by observable cause only; no formatting or semantic attribution (decision 7627938476).
   - Primary scoring is unchanged; a test confirms this.
 
 ## Final integration of the frozen #16 package (release 7602988254; decision 7602984026)
@@ -188,6 +188,31 @@ This pass adds the six corrections already assigned for the final integration, a
 6. **Regressions** (67 tests): substituted oracle, store, prompt, task and plan inputs; a forged and re-digested manifest; altered error, truncation, stop, call, expansion and cached-token fields; a changed task or arm identity; an early final turn, entries after the terminal turn, a dropped or forged expansion; quarantine of a provider error and the turn limit, with accounting; hiding a failure is refused; no in-process relabelling.
 
 - **Rerun:** `cli integrate` on the frozen #16 package gives `ok`: 56 fixtures, 15/15 paired worlds including expansion bytes, 0 problems in every check. The binding is regenerated as `integration/binding.json`, with sha256 in `report.json`.
+
+## Focused failure-path correction (decision 7627938476)
+
+1. **Reservation replay.**
+   - Each attempt records `reservation {input_bound, charge}` from the pinned offline estimator `bytes_v1(request)` (`adapter.pinned_input_bound`).
+   - Replay recomputes it, and both the input and the output bound.
+   - An honest overrun (100,000 input tokens against a small bound, plus 1 output token) is quarantined, its charge kept, and the stage stops.
+   - A hidden overrun or a forged reservation is refused.
+2. **Per-attempt accounting.**
+   - Each record has a `usage_accounting` field:
+     - known input, output and cached tokens;
+     - attempts with unreported cached tokens;
+     - attempts with unknown usage;
+     - the reservation charge for those attempts.
+   - Known usage is kept even when a later attempt fails. Replay recomputes the whole field.
+   - `runlog.resources` totals every record, quarantines included, in a single pass. A list and an iterator give the same totals (fixing the iterator double-pass bug in admission).
+3. **Truncation is terminal.** A truncated turn ends the run even if it requests an expansion: 1 send, 0 expansions, INVALID. Usage and truncation are preserved in replay.
+4. **S2-only comparative criterion.**
+   - `scoring.criterion` raises unless both arms are N = 50 and N_ans = 20. The coverage floor is the frozen 14, and the token check needs exactly 150 per-run observations per arm.
+   - The `expected_runs` override is removed. S1 stays feasibility-only (`stage_gate`).
+5. **A projection bound to C.** `arm_oracle(o, arm, package)` derives A's inputs only after checking that kept equals the frozen C items exactly and that the store holds exactly the advertised handles. An altered kept list (including C4-03 with `inc:i7` changed) or store is refused.
+
+- **Diagnostics:** `invalid_delta_B_minus_C` plus `invalid_by_observable_cause` (provider/runtime failure, truncation, malformed output).
+- **Loader:** UTF-8.
+- **Rerun:** `cli integrate` gives `ok`. Against the previous binding, only `source_sha256` and the digest changed. Case, oracle, prompt, store, task and order hashes are identical.
 
 ## Offline cost and call assumptions (no route authorized; nothing measured on a model)
 - **Call ceilings:** per run, 1 call plus at most 2 expansions, so 3 calls. That gives S0 = 27, S1 = 270 and S2 = 1,350 calls (PF1 plan §8).

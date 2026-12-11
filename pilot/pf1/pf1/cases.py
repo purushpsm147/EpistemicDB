@@ -17,7 +17,7 @@ FROZEN_DESIGN = {"N": 50, "categories": 5, "answerable_per_category": 4, "dev": 
 
 
 def load(path):
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         return json.load(fh)
 
 

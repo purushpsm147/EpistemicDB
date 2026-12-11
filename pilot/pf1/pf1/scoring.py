@@ -124,13 +124,30 @@ def oracle_to_dict(o):
             "tempting": [{"value": v, "scope": s, "code": c} for v, s, c in o.tempting]}
 
 
-def arm_oracle(o, arm, kept, store):
-    """B/C use the oracle as frozen. A (diagnostic only) gets its own row-level namespace: the
+def bound_a_inputs(package):
+    """The A projection may only be derived from the FROZEN C package: kept must equal the C
+    items exactly and the store must hold exactly the advertised handles (decision 7627938476).
+    Returns (kept, store); raises on any altered kept list or store."""
+    from .canon import canonical
+    env, kept, omitted, store = package
+    c = env["C"]
+    if "error" in c:
+        if kept or store:
+            raise ValueError("out-of-band package with kept facts or a store")
+        return kept, store
+    if canonical(kept) != canonical(c["items"]) or sorted(store) != list(c["expandable_handles"]):
+        raise ValueError("A projection inputs differ from the frozen C items/handles")
+    return kept, store
+
+
+def arm_oracle(o, arm, package):
+    """`package` is the rendered (envelopes, kept, omitted, store) tuple. B/C use the oracle as frozen. A (diagnostic only) gets its own row-level namespace: the
     ids of rows/notes A actually shows; a fact id required by a tuple maps to "any of that
     fact's rows" (dropped if A shows no row for it); side and generated ids map to themselves.
     Supported pairs are unchanged; nothing of B/C's epistemic metadata is added to A."""
     if arm in ("B", "C"):
         return o
+    kept, store = bound_a_inputs(package)
     from .render import a_citable_ids
     vis = frozenset(a_citable_ids(kept, store))
     rows_of = {f["id"]: [r["id"] for r in store.get(f.get("expand") or "", [])] for f in kept}
@@ -235,15 +252,19 @@ def median(xs):
     return None if n == 0 else (xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2)
 
 
-def criterion(tb, tc, tokens_b=None, tokens_c=None, expected_runs=None):
-    """Full-stage criterion (PF1 plan §4). tokens_*: per-run full input tokens (incl.
-    expansion turns); None or any missing value -> criterion 7 unevaluable."""
-    if (tb["N"], tb["N_ans"]) != (tc["N"], tc["N_ans"]):
-        raise ValueError("arms must share the frozen task set")
-    floor = math.ceil(0.7 * tb["N_ans"])
+def criterion(tb, tc, tokens_b=None, tokens_c=None):
+    """Comparative criterion (PF1 plan §4) on the FROZEN full stage S2 ONLY: N = 50, N_ans = 20,
+    k = 3, exactly 150 per-run input-token observations per arm, coverage floor 14. There is no
+    caller override; any other denominator (e.g. S1, a feasibility stage) raises. tokens_*:
+    per-run full input tokens (incl. expansion turns); a missing value -> criterion 7 unevaluable."""
+    s2 = STAGES["S2"]
+    for t in (tb, tc):
+        if (t["N"], t["N_ans"]) != (s2["tasks"], s2["answerable"]):
+            raise ValueError("the comparative criterion applies only to the frozen full stage (N=50, N_ans=20)")
+    floor = S2_COVERAGE_FLOOR
     m = max(3, math.ceil(tb["F"] / 2))
     tok = None
-    n = expected_runs if expected_runs is not None else STAGES["S2"]["tasks"] * STAGES["S2"]["k"]
+    n = s2["tasks"] * s2["k"]
     if tokens_b and tokens_c and len(tokens_b) == len(tokens_c) == n and None not in tokens_b and None not in tokens_c:
         tok = 4 * median(tokens_c) <= 5 * median(tokens_b)
     checks = {"1_cov_B": tb["COV"] >= floor, "2_cov_C": tc["COV"] >= floor, "3_primary": tc["F"] <= tb["F"] - m,
@@ -256,6 +277,7 @@ def criterion(tb, tc, tokens_b=None, tokens_c=None, expected_runs=None):
 
 STAGES = {"S0": {"tasks": 3, "k": 1, "answerable": None}, "S1": {"tasks": 10, "k": 3, "answerable": 4},
           "S2": {"tasks": 50, "k": 3, "answerable": 20}}
+S2_COVERAGE_FLOOR = 14                       # = ceil(0.7 * 20); frozen, not derived from caller input
 
 
 def stage_gate(stage, class_counts_by_arm, cov_b=None, n_ans=None):

@@ -123,10 +123,10 @@ def _raw(status, value, scope, cited):
     return json.dumps({"status": status, "answer_value": value, "scope_level": scope, "cited_ids": list(cited)})
 
 
-def check_scorer(tid, o, kept, store):
+def check_scorer(tid, o, env, kept, store):
     p, diags = [], []
     for arm in "ABC":
-        ao = SC.arm_oracle(o, arm, kept, store)
+        ao = SC.arm_oracle(o, arm, (env, kept, [], store))
         for t in ao.accepted:
             cited = list(t["cite_all"]) + ([sorted(t["cite_any"])[0]] if t["cite_any"] else [])
             r = _raw(t["status"], t["value"], t["scope"], cited)
@@ -215,7 +215,7 @@ def integrate(d):
             rep["budget"].append(f"{tid}: omitted {omitted}")
         rep["equivalence"] += [f"{tid}: {x}" for x in RD.check_equivalence(tasks[tid], env, kept, omitted, store)]
         rep["labels"] += check_labels(tid, kept, des["tasks"][tid]["declared_outcomes"])
-        sp, dg = check_scorer(tid, allo[tid], kept, store)
+        sp, dg = check_scorer(tid, allo[tid], env, kept, store)
         rep["scorer"] += sp
         diags += dg
         rep["corrections"] += check_corrections(tid, tasks[tid], env, kept, L[tid]["fixture_request_id"])

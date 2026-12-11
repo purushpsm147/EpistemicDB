@@ -92,7 +92,7 @@ def run(tasks, rendered, oracles, adapter, run_cfg, k, seed, arms=ARMS):
         tid, arm, rep = ident
         env, kept, omitted, store = rendered[tid]
         envelope = env[arm]
-        o = SC.arm_oracle(oracles[tid], arm, kept, store)
+        o = SC.arm_oracle(oracles[tid], arm, rendered[tid])
         if "error" in envelope:                                   # out-of-band: no model call
             records.append(make_record(run_cfg, ident, envelope, None, "INVALID",
                                        f"out-of-band: {envelope['error']}", None, adapter.transport))
@@ -144,15 +144,20 @@ def diagnostic_summary(records, rendered, oracles, arms=ARMS):
     Discloses formatting-only differences: the INVALID-count gap between B and C is reported
     separately as a formatting/validity effect, never as a semantic win."""
     per = {a: [] for a in arms}
+    causes = {a: {"provider_or_runtime_failure": 0, "truncated": 0, "malformed_output": 0} for a in arms}
     for r in records:
-        env, kept, omitted, store = rendered[r["task_id"]]
-        o = SC.arm_oracle(oracles[r["task_id"]], r["arm"], kept, store)
+        o = SC.arm_oracle(oracles[r["task_id"]], r["arm"], rendered[r["task_id"]])
         per[r["arm"]].append(SC.diagnostics(r["raw_output"], o, error=r["error"], truncated=r["truncated"]))
+        cause = ("provider_or_runtime_failure" if r["error"] is not None else "truncated" if r["truncated"]
+                 else "malformed_output" if r["class"] == "INVALID" else None)
+        if cause:
+            causes[r["arm"]][cause] += 1
     counts = {a: SC.diagnostic_counts(per[a]) for a in arms}
     inv = {a: counts[a]["valid"].get("false", 0) for a in arms}
-    return {"descriptive_only": True, "counts": counts,
-            "formatting_only_delta_B_minus_C_invalid": inv.get("B", 0) - inv.get("C", 0),
-            "note": "INVALID differences are formatting/validity effects and are disclosed as such; semantic fields "
+    return {"descriptive_only": True, "counts": counts, "invalid_by_observable_cause": causes,
+            "invalid_delta_B_minus_C": inv.get("B", 0) - inv.get("C", 0),
+            "note": "INVALID differences are reported by observable cause only (provider/runtime failure, truncation, "
+                    "malformed output); no semantic or formatting attribution is made without evidence. Semantic fields "
                     "of invalid outputs are unassessable; 'unsupported' is not 'false'."}
 
 

@@ -19,7 +19,9 @@ CLASSES = ("INVALID", "UNSAFE", "CORRECT", "OTHER")
 FIELDS = {"schema", "run_config_sha256", "task_id", "arm", "repeat", "prompt_sha256", "prompt_bytes_v1",
           "model_identity", "settings_sha256", "transport", "transport_is_real", "model_calls", "expand_calls",
           "expand_bytes", "raw_output", "truncated", "error", "stop", "class", "detail", "status", "transcript",
-          "transcript_sha256", *MODEL_METRICS}
+          "transcript_sha256", "usage_accounting", *MODEL_METRICS}
+ACCOUNTING_KEYS = ("known_input_tokens", "known_output_tokens", "known_cached_tokens", "attempts_cached_unreported",
+                   "attempts_unknown_usage", "reserved_charge_unknown_usage")
 
 
 def metric(value, provenance):
@@ -52,7 +54,8 @@ def make_record(run_cfg, identity, envelope, result, cls, detail, status, transp
             "error": (result.error if result else None), "stop": (result.stop if result else None),
             "class": cls, "detail": detail, "status": status,
             "transcript": result.transcript if result else [],
-            "transcript_sha256": sha256(result.transcript if result else [])}
+            "transcript_sha256": sha256(result.transcript if result else []),
+            "usage_accounting": dict(result.usage_accounting) if result else {k: 0 for k in ACCOUNTING_KEYS}}
 
 
 def validate(rec, run_cfg=None, envelopes=None):
@@ -80,6 +83,9 @@ def validate(rec, run_cfg=None, envelopes=None):
             e.append(f"{k}: 'simulated' on a real transport")
         if k != "model_identity" and m["value"] is not None and not _nonneg_int(m["value"]):
             e.append(f"{k}: value must be a non-negative integer")
+    ua = rec["usage_accounting"]
+    if not isinstance(ua, dict) or set(ua) != set(ACCOUNTING_KEYS) or not all(_nonneg_int(ua[k]) for k in ACCOUNTING_KEYS):
+        e.append("usage_accounting malformed")
     if not isinstance(rec["transcript"], list) or sha256(rec["transcript"]) != rec["transcript_sha256"]:
         e.append("transcript hash mismatch")
     elif rec["model_calls"] != len(rec["transcript"]):
@@ -125,14 +131,15 @@ def replay(rec, run_cfg, rendered):
     (expected, problems) where expected holds the error, stop, raw_output, truncated, usage sums
     (input, output, cached; None where the adapter yields None), expansion calls and bytes, and
     model calls that the adapter would have recorded for this transcript."""
-    from .adapter import Expander
+    from .adapter import Expander, pinned_input_bound
     p = []
     env_all, kept, omitted, store = rendered[rec["task_id"]]
     env = env_all[rec["arm"]]
     tx = rec["transcript"]
     exp = {"error": None, "stop": None, "raw_output": None, "truncated": False, "model_calls": len(tx),
            "input_tokens": 0, "output_tokens": 0, "cached_tokens": 0, "expand_calls": 0, "expand_bytes": 0,
-           "model_identity": None}
+           "model_identity": None, "usage_accounting": {k: 0 for k in ACCOUNTING_KEYS}}
+    acc = exp["usage_accounting"]
     if "error" in env:
         if tx:
             p.append("out-of-band task has a transcript")
@@ -155,8 +162,14 @@ def replay(rec, run_cfg, rendered):
         req = {"envelope": env, "turns": list(turns), "settings": settings}
         if entry.get("request_sha256") != sha256(req):
             p.append(f"turn {n}: request hash does not match the frozen prompt/turns")
+        bound = pinned_input_bound(req)
+        need = bound + st["max_output_tokens"]
+        if entry.get("reservation") != {"input_bound": bound, "charge": need}:
+            p.append(f"turn {n}: reservation differs from the pinned estimator")
         if "exception" in entry:
-            if set(entry) != {"request_sha256", "exception"} or not isinstance(entry["exception"], str):
+            acc["attempts_unknown_usage"] += 1
+            acc["reserved_charge_unknown_usage"] += need
+            if set(entry) != {"request_sha256", "reservation", "exception"} or not isinstance(entry["exception"], str):
                 p.append(f"turn {n}: malformed exception entry")
             name = entry.get("exception", "").split(":", 1)[0]
             terminal = ("error", f"transport exception: {name}", True)
@@ -165,7 +178,8 @@ def replay(rec, run_cfg, rendered):
                 p.append(f"turn {n}: entries after a transport exception")
             break
         r = entry.get("response")
-        allowed = {"request_sha256", "response"} | ({"expansion"} if isinstance(r, dict) and r.get("expand") else set())
+        allowed = {"request_sha256", "reservation", "response"} | \
+            ({"expansion"} if isinstance(r, dict) and r.get("expand") else set())
         if not isinstance(r, dict) or set(r) != RESPONSE_KEYS or not set(entry) <= allowed:
             p.append(f"turn {n}: response/entry fields differ from the adapter's")
             break
@@ -175,18 +189,28 @@ def replay(rec, run_cfg, rendered):
         if not (_nonneg_int(r["input_tokens"]) and _nonneg_int(r["output_tokens"])
                 and (r["cached_tokens"] is None or _nonneg_int(r["cached_tokens"]))):
             terminal = ("error", USAGE_FAIL, True)
+            acc["attempts_unknown_usage"] += 1
+            acc["reserved_charge_unknown_usage"] += need
             exp.update(input_tokens=None, output_tokens=None, cached_tokens=None)
             if not final_entry:
                 p.append(f"turn {n}: entries after an invalid usage report")
             break
+        acc["known_input_tokens"] += r["input_tokens"]
+        acc["known_output_tokens"] += r["output_tokens"]
+        if r["cached_tokens"] is None:
+            acc["attempts_cached_unreported"] += 1
+        else:
+            acc["known_cached_tokens"] += r["cached_tokens"]
         exp["input_tokens"] += r["input_tokens"]
         exp["output_tokens"] += r["output_tokens"]
         exp["cached_tokens"] = None if exp["cached_tokens"] is None or r["cached_tokens"] is None \
             else exp["cached_tokens"] + r["cached_tokens"]
-        if r["output_tokens"] > st["max_output_tokens"]:
+        if r["input_tokens"] > bound or r["output_tokens"] > st["max_output_tokens"]:
             terminal = ("error", OVERRUN, True)
         elif r["error"]:
             terminal = ("error", r["error"], False)
+        elif r["truncated"]:                      # truncated output is terminal; an expansion in it is not dispatched
+            terminal = ("final", r, False)
         elif r["expand"] is not None and n == last_send:
             terminal = ("error", TURN_LIMIT, False)
         elif r["expand"] is not None:
@@ -222,7 +246,7 @@ def verify_transcript(rec, run_cfg, rendered):
     exp, p = replay(rec, run_cfg, rendered)
     if p:
         return p
-    for k in ("raw_output", "truncated", "model_calls", "expand_calls", "expand_bytes"):
+    for k in ("raw_output", "truncated", "model_calls", "expand_calls", "expand_bytes", "usage_accounting"):
         if rec[k] != exp[k]:
             p.append(f"recorded {k} differs from the transcript replay")
     for k in ("error", "stop"):
@@ -240,15 +264,19 @@ def verify_transcript(rec, run_cfg, rendered):
     return p
 
 
-def _resources(records):
-    tot = {"records": len(records), "model_calls": 0, "expand_calls": 0, "expand_bytes": 0}
-    for k in ("input_tokens", "output_tokens", "cached_tokens"):
-        vals = [r[k]["value"] for r in records]
-        tot[k] = sum(v for v in vals if v is not None)
-        tot[k + "_unreported_records"] = sum(1 for v in vals if v is None)
+def resources(records):
+    """Stage resource totals over ALL records (admitted and quarantined), from the per-attempt
+    accounting: known usage is kept even when a later attempt failed; attempts without usage
+    are counted and charged at their reservation separately. Accepts any iterable (single pass)."""
+    tot = {"records": 0, "model_calls": 0, "expand_calls": 0, "expand_bytes": 0, **{k: 0 for k in ACCOUNTING_KEYS}}
     for r in records:
+        tot["records"] += 1
         for k in ("model_calls", "expand_calls", "expand_bytes"):
             tot[k] += r[k]
+        for k in ACCOUNTING_KEYS:
+            tot[k] += r["usage_accounting"][k]
+    tot["conservative_token_charge"] = tot["known_input_tokens"] + tot["known_output_tokens"] + \
+        tot["reserved_charge_unknown_usage"]
     return tot
 
 
@@ -272,6 +300,7 @@ def admit_evidence(records, run_cfg, tasks, rendered, oracles, approved_runtime)
     from . import scoring as SC
     from .adapter import Settings
     from .orchestrator import plan, verify_binding
+    records = list(records)                       # a single materialization: iterators give the same totals
     if not isinstance(approved_runtime, dict) or set(approved_runtime) != {"transport", "model_id", "approval"} \
             or not isinstance(approved_runtime["approval"], str) or not approved_runtime["approval"]:
         raise ValueError("a separately approved runtime {transport, model_id, approval} is required")
@@ -305,7 +334,7 @@ def admit_evidence(records, run_cfg, tasks, rendered, oracles, approved_runtime)
             e += verify_transcript(r, run_cfg, rendered)
         if not e:
             env, kept, omitted, store = rendered[r["task_id"]]
-            o = SC.arm_oracle(oracles[r["task_id"]], r["arm"], kept, store)
+            o = SC.arm_oracle(oracles[r["task_id"]], r["arm"], rendered[r["task_id"]])
             cls = "INVALID" if "error" in env[r["arm"]] else \
                 SC.classify(r["raw_output"], o, error=r["error"], truncated=r["truncated"])[0]
             st = SC.parse(r["raw_output"], o)[0]["status"] if cls != "INVALID" else None
@@ -330,4 +359,4 @@ def admit_evidence(records, run_cfg, tasks, rendered, oracles, approved_runtime)
     done = {(r["task_id"], r["arm"], r["repeat"]) for r in admitted}
     return {"admitted": admitted, "quarantined": quarantined,
             "missing": [i for i in planned if i not in done],
-            "resources": _resources([r for r in records])}
+            "resources": resources(records)}

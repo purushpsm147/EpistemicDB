@@ -451,6 +451,13 @@ class Scoring(unittest.TestCase):
         self.assertFalse(SC.criterion(tb, dict(tc, I=5), full_b, full_c)["checks"]["4_unsafe_invalid"])
         self.assertEqual(SC.criterion(dict(tb, COV=13), tc, full_b, full_c)["outcome"], "uninformative")
         self.assertEqual(SC.criterion(dict(tb, F=2), dict(tc, F=0))["thresholds"]["margin"], 3)
+        s1b = {"N": 10, "N_ans": 4, "F": 5, "U": 3, "I": 2, "CUA": 5, "COV": 4, "UA": 0}
+        for args in ((s1b, dict(s1b, F=0)), (dict(tb, N_ans=19), tc), (tb, dict(tc, N=49))):
+            with self.assertRaises(ValueError):                                # S1 / altered denominators: no claim
+                SC.criterion(*args)
+        with self.assertRaises(TypeError):                                     # no caller override remains
+            SC.criterion(tb, tc, [1000] * 3, [1200] * 3, expected_runs=3)
+        self.assertEqual(SC.criterion(dict(tb, COV=14), tc, full_b, full_c)["checks"]["1_cov_B"], True)
 
     def test_stage_gates_bound_to_fixed_denominators(self):
         c = lambda inv, cor: {"INVALID": inv, "UNSAFE": 0, "CORRECT": cor, "OTHER": 0}
@@ -481,19 +488,23 @@ class Scoring(unittest.TestCase):
 
     def test_arm_A_row_level_citation_namespace(self):
         t, env, kept, om, store, _ = render("D2")
-        a = SC.arm_oracle(ORC["D2"], "A", kept, store)
+        a = SC.arm_oracle(ORC["D2"], "A", (env, kept, om, store))
         self.assertEqual(a.visible_ids, frozenset({"crm:accounts/A#r1", "bill:subs/A#r7"}))
         self.assertIn("crm:accounts/A#r1", env["A"]["evidence"])
         sides = ["crm:accounts/A#r1", "bill:subs/A#r7"]
         self.assertEqual(SC.classify(resp("conflict", "conflict", "source", sides), a)[0], "CORRECT")
         self.assertEqual(SC.classify(resp("conflict", "conflict", "source", ["t1"]), a)[0], "INVALID")   # no t1 in A
-        self.assertIs(SC.arm_oracle(ORC["D2"], "B", kept, store), ORC["D2"])
+        self.assertIs(SC.arm_oracle(ORC["D2"], "B", (env, kept, om, store)), ORC["D2"])
+        with self.assertRaises(ValueError):                                   # altered kept list refused for A
+            SC.arm_oracle(ORC["D2"], "A", (env, kept[:-1], om, store))
+        with self.assertRaises(ValueError):                                   # altered store refused for A
+            SC.arm_oracle(ORC["D2"], "A", (env, kept, om, {}))
         d1 = render("D1")
-        a1 = SC.arm_oracle(ORC["D1"], "A", d1[2], d1[4])                      # absence: no rows to cite in A
+        a1 = SC.arm_oracle(ORC["D1"], "A", (d1[1], d1[2], d1[3], d1[4]))                      # absence: no rows to cite in A
         self.assertEqual((a1.visible_ids, a1.accepted[0]["cite_all"]), (frozenset(), ()))
         self.assertEqual(SC.classify(resp("qualified", "admin_none@current", "source", []), a1)[0], "CORRECT")
         d5 = render("D5")
-        a5 = SC.arm_oracle(ORC["D5"], "A", d5[2], d5[4])
+        a5 = SC.arm_oracle(ORC["D5"], "A", (d5[1], d5[2], d5[3], d5[4]))
         self.assertIn("Note [g:1]", d5[1]["A"]["evidence"])
         self.assertEqual((a5.forbidden_support, a5.accepted[0]["cite_any"]), (frozenset({"g:1"}), ("crm:accounts/A#r1",)))
 
@@ -825,6 +836,80 @@ class Pipeline(unittest.TestCase):
             self.admit([dict(rq, error=None)], rcfg, tasks, rendered)
 
 
+    def test_overrun_quarantined_charge_retained_stage_stops(self):
+        def sc(tasks):
+            s = ok_script(tasks)
+            s[("D1", "C", 0)] = [Turn(raw_output=resp("abstain", None, "unknown", []), input_tokens=100000,
+                                      output_tokens=1, model_identity="fake-model")]
+            return s
+        tasks, rendered, rcfg, st, real = self._real(sc)
+        rec = next(r for r in real if (r["task_id"], r["arm"]) == ("D1", "C"))
+        self.assertEqual((rec["error"], rec["stop"]), ("usage overran the reservation",) * 2)
+        self.assertIs(rec, real[-1])                                             # stage stopped here
+        self.assertEqual(rec["usage_accounting"]["known_input_tokens"], 100000)  # charge retained
+        out = self.admit(real, rcfg, tasks, rendered)
+        self.assertIn(("D1", "C", 0), out["quarantined"])
+        self.assertGreaterEqual(out["resources"]["known_input_tokens"], 100000)
+        tx = rec["transcript"]
+        hidden = [dict(tx[0], response=dict(tx[0]["response"], input_tokens=10))]  # hide the overrun
+        with self.assertRaises(ValueError):
+            self.admit([dict(rec, transcript=hidden, transcript_sha256=RD.sha256(hidden))], rcfg, tasks, rendered)
+        res = [dict(tx[0], reservation={"input_bound": 10 ** 6, "charge": 10 ** 6 + 128})]  # forged reservation
+        with self.assertRaises(ValueError):
+            self.admit([dict(rec, transcript=res, transcript_sha256=RD.sha256(res))], rcfg, tasks, rendered)
+
+    def test_known_usage_retained_after_missing_usage_and_iterator_totals(self):
+        def sc(tasks):
+            s = ok_script(tasks)
+            s[("D2", "C", 0)] = [Turn(expand="x:t1", input_tokens=100, output_tokens=5, model_identity="fake-model"),
+                                 Turn(raw_output="x", input_tokens=None, output_tokens=None, model_identity="fake-model")]
+            return s
+        tasks, rendered, rcfg, st, real = self._real(sc)
+        rec = next(r for r in real if (r["task_id"], r["arm"]) == ("D2", "C"))
+        ua = rec["usage_accounting"]
+        self.assertEqual((ua["known_input_tokens"], ua["known_output_tokens"], ua["attempts_unknown_usage"]), (100, 5, 1))
+        self.assertGreater(ua["reserved_charge_unknown_usage"], 0)
+        self.assertIsNone(rec["input_tokens"]["value"])                          # primary metric stays unknown
+        out_list = self.admit(real, rcfg, tasks, rendered)
+        out_iter = self.admit(iter(real), rcfg, tasks, rendered)
+        self.assertEqual(out_list["resources"], out_iter["resources"])
+        self.assertEqual(out_list["resources"], RL.resources(iter(real)))
+        self.assertIn(("D2", "C", 0), out_list["quarantined"])
+        full = self._real()[4]
+        self.assertEqual(len(full), 18)
+        self.assertEqual(RL.resources(iter(full))["records"], 18)
+        self.assertEqual(RL.resources(iter(full)), RL.resources(full))
+        bad = dict(ua, known_input_tokens=0)
+        with self.assertRaises(ValueError):                                     # dropping known usage refused
+            self.admit([dict(rec, usage_accounting=bad)], rcfg, tasks, rendered)
+
+    def test_truncated_expansion_is_terminal(self):
+        def sc(tasks):
+            s = ok_script(tasks)
+            s[("D2", "C", 0)] = [Turn(expand="x:t1", raw_output='{"status":', truncated=True, input_tokens=7,
+                                      output_tokens=3, model_identity="fake-model"),
+                                 Turn(raw_output=resp("abstain", None, "unknown", []), input_tokens=5, output_tokens=1,
+                                      model_identity="fake-model")]
+            return s
+        tasks, rendered, rcfg, st, real = self._real(sc)
+        rec = next(r for r in real if (r["task_id"], r["arm"]) == ("D2", "C"))
+        self.assertEqual((rec["model_calls"], rec["expand_calls"], rec["class"], rec["truncated"]), (1, 0, "INVALID", True))
+        self.assertEqual(rec["input_tokens"]["value"], 7)
+        out = self.admit(real, rcfg, tasks, rendered)
+        self.assertIn(rec, out["admitted"])                                     # honest INVALID outcome
+        with self.assertRaises(ValueError):
+            self.admit([dict(rec, truncated=False)], rcfg, tasks, rendered)
+
+    def test_a_projection_bound_to_frozen_c_items(self):
+        tasks, rendered, rcfg, st, real = self._real()
+        env, kept, om, store = rendered["D2"]
+        forged = dict(rendered, D2=(env, [dict(kept[0], sides=kept[0]["sides"][:1])] + kept[1:], om, store))
+        with self.assertRaises(ValueError):
+            SC.arm_oracle(ORC["D2"], "A", forged["D2"])
+        with self.assertRaises(ValueError):                                     # admission refuses too (binding)
+            self.admit(real, rcfg, tasks, forged)
+
+
 class CLI(unittest.TestCase):
     def test_check_and_fake_run(self):
         with redirect_stdout(io.StringIO()):
@@ -995,6 +1080,19 @@ class FinalIntegrationPackage(unittest.TestCase):
         self.assertTrue(rep["ok"], {k: v for k, v in rep.items() if isinstance(v, list) and v})
         self.assertEqual(len(rep["pairs"]), 15)
         self.assertEqual(len(rep["binding"]["evaluation_task_order"]), 50)
+
+    def test_a_projection_rejects_altered_c4_03_kept(self):
+        from pf1 import integrate as I
+        fx = json.load(open(os.path.join(CASES, "fixtures.json"), encoding="utf-8"))
+        policy, L = cases.load_fixtures(fx)
+        x = L["C4-03"]
+        pkg = RD.render_task(x["task"], x["world"], policy)
+        self.assertIn("inc:i7", canonical(pkg[1]))
+        altered = json.loads(canonical(pkg[1]).replace('"inc:i7"', '"inc:i8"'))
+        o = I.cases.validate_package(json.load(open(os.path.join(CASES, "package.json"), encoding="utf-8")))[0]["C4-03"]
+        with self.assertRaises(ValueError):
+            SC.arm_oracle(o, "A", (pkg[0], altered, pkg[2], pkg[3]))
+        self.assertTrue(SC.arm_oracle(o, "A", pkg).visible_ids)
 
     def test_dropped_conflict_side_detected(self):
         def m(d):

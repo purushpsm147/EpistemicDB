@@ -26,6 +26,18 @@ from dataclasses import dataclass, field
 from .canon import bytes_v1, sha256
 
 CAP_REACHED = {"error": "expand_cap_reached"}
+PINNED_ESTIMATOR = "bytes_v1(request)"      # decision 7627938476: one deterministic, replayable bound
+
+
+def pinned_input_bound(request):
+    """Pinned offline input-token bound (each token covers >= 1 UTF-8 byte for byte-level
+    tokenizers). The adapter reserves with it and replay recomputes it exactly."""
+    return bytes_v1(request)
+
+
+def empty_accounting():
+    return {"known_input_tokens": 0, "known_output_tokens": 0, "known_cached_tokens": 0,
+            "attempts_cached_unreported": 0, "attempts_unknown_usage": 0, "reserved_charge_unknown_usage": 0}
 NOT_AVAILABLE = {"error": "not_available"}
 
 
@@ -158,6 +170,7 @@ class RunResult:
     cached_tokens: int = None
     latency_ms: int = 0
     model_calls: int = 0                # attempted calls, including failed ones
+    usage_accounting: dict = field(default_factory=empty_accounting)  # per-attempt known usage + unknown charges
     expand_calls: int = 0
     expand_bytes: int = 0
     transcript: list = field(default_factory=list)
@@ -176,9 +189,9 @@ class Adapter:
         s = self.settings
         if self.model_calls >= s.max_model_calls:
             raise CapReached("model-call cap reached")
-        bound = self.transport.estimate_input_tokens(req)
-        if not _nonneg(bound):
+        if not _nonneg(self.transport.estimate_input_tokens(req)):
             raise CapReached("transport gives no known input-token upper bound")
+        bound = pinned_input_bound(req)
         need = bound + s.max_output_tokens
         if self.total_tokens + need > s.max_total_tokens:
             raise CapReached("token cap would be exceeded by the reserved call")
@@ -202,13 +215,16 @@ class Adapter:
                 break
             self.model_calls += 1                                 # counted as attempted before sending
             res.model_calls += 1
-            entry = {"request_sha256": sha256(req)}
+            acc = res.usage_accounting
+            entry = {"request_sha256": sha256(req), "reservation": {"input_bound": bound, "charge": need}}
             try:
                 t = self.transport.send(req, identity)
             except Exception as e:                                # noqa: BLE001 - recorded, stage stops
                 self.total_tokens += need
                 entry["exception"] = f"{type(e).__name__}: {e}"
                 res.transcript.append(entry)
+                acc["attempts_unknown_usage"] += 1
+                acc["reserved_charge_unknown_usage"] += need
                 res.stop = res.error = f"transport exception: {type(e).__name__}"
                 for k in sums:
                     sums[k] = None
@@ -221,12 +237,20 @@ class Adapter:
                 (t.cached_tokens is None or _nonneg(t.cached_tokens))
             if not usage_ok:
                 self.total_tokens += need                         # charge the reservation
+                acc["attempts_unknown_usage"] += 1
+                acc["reserved_charge_unknown_usage"] += need
                 res.transcript.append(entry)
                 res.stop = res.error = "missing or invalid usage report"
                 for k in sums:
                     sums[k] = None
                 break
             self.total_tokens += t.input_tokens + t.output_tokens
+            acc["known_input_tokens"] += t.input_tokens
+            acc["known_output_tokens"] += t.output_tokens
+            if t.cached_tokens is None:
+                acc["attempts_cached_unreported"] += 1
+            else:
+                acc["known_cached_tokens"] += t.cached_tokens
             for k in sums:
                 v = getattr(t, k)
                 if sums[k] is not None:
@@ -238,6 +262,10 @@ class Adapter:
             if t.error:
                 res.transcript.append(entry)
                 res.error = t.error
+                break
+            if t.truncated:                                       # truncated output is terminal: no dispatch
+                res.transcript.append(entry)
+                res.raw_output, res.truncated = t.raw_output, True
                 break
             if t.expand is not None and send_no == last:            # no expansion and no further send
                 res.transcript.append(entry)

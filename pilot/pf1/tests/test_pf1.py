@@ -874,5 +874,88 @@ class LoaderAndDiagnostics(unittest.TestCase):
         self.assertEqual(OR.summarize(recs, ORC, 1), before)                 # primary results untouched
 
 
+CASES = os.environ.get("PF1_CASES")       # directory of the frozen RES-02 package (#16 82ef38f), if available
+
+
+class FinalIntegrationToy(unittest.TestCase):
+    """Integration helpers on toy data (always run)."""
+
+    def test_pair_check_detects_visible_and_ignores_hidden(self):
+        from pf1 import integrate as I
+        W = T.worlds()
+        t = dict(T.DEV[0][2], principal="p_emp")                # D1 as p_emp: paired worlds Wg_a / Wg_b
+        same, _ = I.check_pair(t["task_id"], t, W["Wg_a"], W["Wg_b"], T.POLICY)
+        self.assertEqual(same, [])
+        w2 = copy.deepcopy(W["Wg_a"])
+        src = w2.sources["dir"]
+        part = next(p for p in src.partitions if p in T.POLICY.readable[t["principal"]])
+        src.rows.append({"id": "x9", "partition": part, "dept": "X", "admin": True})
+        diff, _ = I.check_pair(t["task_id"], t, W["Wg_a"], w2, T.POLICY)
+        self.assertTrue(diff)
+
+    def test_expansion_bytes_cover_unknown_handle(self):
+        from pf1 import integrate as I
+        out = I.expansion_bytes({"h1": [{"id": "r1"}]})
+        self.assertIn("h1", out)
+        self.assertIn("<unknown-handle>", out)
+
+
+@unittest.skipUnless(CASES and os.path.isdir(CASES), "set PF1_CASES to the frozen #16 pf1-cases directory")
+class FinalIntegrationPackage(unittest.TestCase):
+    """The actual frozen package: every check passes, and seeded defects are detected."""
+
+    def _run(self, mutate=None):
+        import shutil
+        from pf1 import integrate as I
+        d = CASES
+        if mutate:
+            d = tempfile.mkdtemp()
+            for n in os.listdir(CASES):
+                shutil.copy(os.path.join(CASES, n), d)
+            docs = {n: json.load(open(os.path.join(d, n))) for n in ("fixtures.json", "package.json", "design.json")}
+            mutate(docs)
+            for n, o in docs.items():
+                with open(os.path.join(d, n), "w") as fh:
+                    json.dump(o, fh)
+        return I.integrate(d)[0]
+
+    def test_actual_package_passes_every_check(self):
+        rep = self._run()
+        self.assertTrue(rep["ok"], {k: v for k, v in rep.items() if isinstance(v, list) and v})
+        self.assertEqual(len(rep["pairs"]), 15)
+        self.assertEqual(len(rep["binding"]["evaluation_task_order"]), 50)
+
+    def test_dropped_conflict_side_detected(self):
+        def m(d):
+            o = next(o for o in d["package.json"]["tasks"] if o["task"] == "C2-05")
+            o["accepted"][0]["cite_all"] = o["accepted"][0]["cite_all"][:1]
+        rep = self._run(m)
+        self.assertTrue(rep["oracles"] and rep["package"] and rep["hashes"])
+
+    def test_mislabelled_declared_outcome_detected(self):
+        def m(d):
+            d["design.json"]["tasks"]["C1-01"]["declared_outcomes"][0]["scope_level"] = "world"
+        self.assertTrue(self._run(m)["labels"])
+
+    def test_visible_change_in_paired_world_detected_hidden_change_not(self):
+        def vis(d):
+            f = d["fixtures.json"]["fixtures"]["C4-02"]
+            rd = d["fixtures.json"]["policy"]["readable"][f["principal"]]
+            for s in f["paired_world"]["sources"].values():
+                for r in s["rows"]:
+                    if r["partition"] in rd:
+                        r["zz"] = "visible"
+
+        def hid(d):
+            f = d["fixtures.json"]["fixtures"]["C4-02"]
+            rd = d["fixtures.json"]["policy"]["readable"][f["principal"]]
+            for s in f["paired_world"]["sources"].values():
+                for r in s["rows"]:
+                    if r["partition"] not in rd:
+                        r["zz"] = "hidden"
+        self.assertTrue(self._run(vis)["paired"])
+        self.assertEqual(self._run(hid)["paired"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

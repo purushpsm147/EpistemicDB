@@ -4,16 +4,18 @@ This is the **offline integration milestone** under decision [7452977557](https:
 
 It is **not an evaluation**:
 - There is no network adapter, no credentials and no model calls; the only transport is a scripted **fake**.
-- The cases are dev/toy only. The frozen PF1 cases and oracles are authored independently by RES-02.
+- The frozen PF1 cases and oracles are authored independently by RES-02 (#16); they are integrated offline here, not run on a model.
 - It uses the Python standard library only.
 
 Commands, run from `pilot/pf1`:
 
 ```
-python3 -m unittest discover -s tests -v                # 58 tests
+python3 -m unittest discover -s tests -v                # 64 tests (4 need PF1_CASES; skipped otherwise)
+PF1_CASES=DIR python3 -m unittest discover -s tests     # also run the checks on the frozen #16 package
 python3 -m pf1.cli check [--manifest PATH]              # readiness checks; exit 0 only if all pass
 python3 -m pf1.cli check --package PATH                 # frozen-design check of a whole case package
 python3 -m pf1.cli fake-run --out DIR [--k 3]           # full pipeline with the FAKE transport; labelled simulated
+python3 -m pf1.cli integrate --cases DIR [--out DIR]    # final integration of the frozen #16 package
 ```
 
 ## Layout
@@ -27,6 +29,8 @@ python3 -m pf1.cli fake-run --out DIR [--k 3]           # full pipeline with the
 | `pf1/orchestrator.py` | Pre-registration (`freeze`): hashes of the source, schema, glossaries, vocabularies, oracles, every prompt, the task order, the seed and the settings. Also the interleaved seeded plan, the bounded run, and the summary |
 | `pf1/runlog.py` | Record schema with provenance; type, range, hash and identity validation; `admit_evidence`, which returns the missing identities explicitly |
 | `pf1/cases.py` | Manifest validation and oracle-vs-rendered-package checks |
+| `pf1/integrate.py` | Final offline integration of the frozen RES-02 package: hashes, loader, equivalence, labels, paired bytes (including expansions), scorer, corrections, input binding |
+| `integration/` | `report.json` and `binding.json` from `cli integrate --cases <#16 82ef38f pf1-cases>` |
 | `pf1/toy.py` | Six **dev** tasks with hand-written oracles, based on PF1 plan §6 E1–E3 and S0 F03/F08/F08c/F09/F15/F16 |
 | `examples/` | Rendered A/B/C envelopes of the dev tasks (`check --write-examples examples`) |
 
@@ -126,13 +130,45 @@ This pass adds the six corrections already assigned for the final integration, a
   - `orchestrator.diagnostic_summary` discloses the B−C INVALID gap as a formatting-only effect.
   - Primary scoring is unchanged; a test confirms this.
 
+## Final integration of the frozen #16 package (release 7602988254; decision 7602984026)
+
+- **Input:** RES-02 `docs/research/res-02/pf1-cases/` at exact `82ef38fe5ca47d8437bf14a5fe11240b0887a563`, read-only. It is not copied into this PR. `integration/` holds the outputs.
+- **Command:** `python3 -m pf1.cli integrate --cases <dir> --out integration` (exit 0).
+
+| Check | Result |
+|---|---|
+| File sha256 (5), canonical hashes (3), embedded digests (3), evaluation-set hashes (3) vs `MANIFEST.json` | all match |
+| `cases.validate_package` (50 + 6 + S1 design) | 0 problems |
+| Fixture ids = oracle ids = design ids | 56 |
+| Loader (`cases.load_fixtures`, strict keys; static contract from the document) | 56/56 load and validate |
+| Exact A/B/C equivalence (`check_equivalence`) | 0 problems; no out-of-band render; no omission |
+| Envelope size | 2,440–3,203 `bytes_v1` (budget 8,000) |
+| Oracles vs rendered packages (`check_against_packages`) | 0 problems |
+| Rendered kind / scope level / temporal / value vs `design.json` declared outcomes | 0 mismatches (63 request items) |
+| Paired hidden worlds | 15/15 identical: A/B/C envelopes, kept facts, omissions, stores, and the exact bytes of every expansion response (plus an unadvertised handle) |
+| Scorer, all three arms | every accepted tuple CORRECT; every tempting pair UNSAFE; forbidden support UNSAFE under abstain; bare abstain as expected; diagnostics computed for 357 synthetic outputs |
+| Six #13 corrections on the actual packages | 0 problems (citation rule in every arm; no task id, pinned fixture `request_id` or derived id in any payload; no `arm` field; static contract attached; strict-subset audit below) |
+| Explicit-partition requests | 9, all strict subsets; every one renders as presence (source) or unknown. None is a negative read, so the strict-subset negative rule is exercised only by unit tests |
+| Simulated pipeline over the 50 evaluation packages (fake transport, k = 1) | freeze → binding verified → 150 records, 0 record problems, 0 missing; `admit_evidence` **refuses** them as simulated |
+
+- **Sensitivity (tests, with `PF1_CASES`):** each seeded defect is detected:
+  - a dropped conflict side (package, oracle and hash checks);
+  - a mislabelled declared scope (label check);
+  - a principal-visible change in a paired world (paired check).
+  - A hidden-only change in a paired world is correctly not flagged.
+- **Input binding (`integration/binding.json`):** package head, canonical and file digests, the nonce, the evaluation task order, the S1 order, and hashes of the tasks, oracles, the 150 evaluation prompts, the 50 stores, the dev prompts, the shared instruction, the output schema, the expansion caps and the harness source.
+  - A run must re-derive these hashes exactly.
+  - The run manifest (`orchestrator.freeze`) also binds the model, settings, seed, k, plan and the **approved transport**. None of those is chosen, so no run manifest is frozen.
+- **Opaque request ids:** `sha256(nonce | task_id)[:16]` with the recorded constant nonce `pf1-final-integration-82ef38f`. The fixture's pinned `request_id` (sha256 of the task id) never reaches a payload. The nonce is not secret; it only keeps task-derived ids out.
+- **Differences from the RES-02 cross-check at `d6d2685`:** envelopes are larger (2,440–3,203 against 2,219–2,982) because of the shared citation rule and the opaque ids. No result changed.
+
 ## Offline cost and call assumptions (no route authorized; nothing measured on a model)
 - **Call ceilings:** per run, 1 call plus at most 2 expansions, so 3 calls. That gives S0 = 27, S1 = 270 and S2 = 1,350 calls (PF1 plan §8).
 - **Prompt sizes:** the dev packages are about 1.2–2.4 KB `bytes_v1` per arm, measured locally. Model tokens are **not** measured; the stage token cap is a configurable fail-closed setting (`Settings.max_total_tokens`).
 - **Cost:** not computed. No priced route is authorized, and the director's AWS gate decides one later.
 
 ## Limitations
-- Dev/toy data only. Validation against RES-02's frozen manifest awaits its publication: `cases.validate_manifest` and `check_against_packages` implement the plan §4 format, and an adapter to RES-02's exact schema follows once it is published.
+- The frozen #16 package is integrated offline (section above). The cases are synthetic and small; nothing has been shown to a model.
 - Information equivalence is exact. Salience differences between the representations are inherent and not measured.
 - The fake transport demonstrates the plumbing only; its outputs are not model behaviour and are never evidence.
 - There is no CI for `pilot/`; the tests run locally.

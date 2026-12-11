@@ -4,6 +4,9 @@
                                                     readiness: equivalence, paired worlds,
                                                     oracle validation against rendered packages
   python3 -m pf1.cli check --package PATH          frozen-design check of a case package
+  python3 -m pf1.cli integrate --cases DIR [--out DIR]
+                                                    final integration of the frozen RES-02 package
+                                                    (#16 82ef38f); writes report + input binding
   python3 -m pf1.cli fake-run --out DIR [--k 3]     full pipeline with the scripted FAKE
                                                     transport; output is labelled simulated
 
@@ -110,6 +113,47 @@ def cmd_fake_run(args):
     return 0 if not bad and not missing else 1
 
 
+def cmd_integrate(args):
+    from . import integrate as I
+    from .runlog import admit_evidence
+    rep, tasks, rendered, allo, ev_oracles = I.integrate(args.cases)
+    # end-to-end SIMULATED pass over the 50 evaluation packages: freeze, verify binding, run with the
+    # scripted fake transport, validate records, and confirm evidence admission refuses simulated records
+    ev = [tasks[t] for t in rep["binding"]["evaluation_task_order"]]
+    ren = {t["task_id"]: rendered[t["task_id"]] for t in ev}
+    settings = Settings(model_id="fake-model", max_model_calls=1000, max_total_tokens=10 ** 7)
+    cfg = OR.freeze(ev, ren, ev_oracles, settings, seed=20261211, k=1)
+    records, missing, stop = OR.run(ev, ren, ev_oracles, Adapter(FakeTransport(fake_script(ev, ev_oracles, 1)), settings),
+                                    cfg, 1, 20261211)
+    envs = {(tid, a): r[0][a] for tid, r in ren.items() for a in OR.ARMS}
+    bad = [p for r in records for p in validate(r, cfg, envs)]
+    try:
+        admit_evidence(records, OR.plan(cfg["task_order"], 1, 20261211), cfg, envs, ren, ev_oracles)
+        refused = None
+    except ValueError as e:
+        refused = str(e)[:200]
+    rep["simulated_pipeline"] = {"note": "scripted fake transport; NOT model behaviour", "records": len(records),
+                                 "missing": len(missing), "stop": stop, "record_problems": bad,
+                                 "evidence_admission_refused": refused}
+    ok = rep["ok"] and not bad and not missing and refused is not None
+    if args.out:
+        os.makedirs(args.out, exist_ok=True)
+        with open(os.path.join(args.out, "binding.json"), "w") as fh:
+            json.dump(rep["binding"], fh, indent=1, sort_keys=True)
+            fh.write("\n")
+        with open(os.path.join(args.out, "report.json"), "w") as fh:
+            json.dump({k: v for k, v in rep.items() if k != "binding"} | {"binding_sha256": rep["binding"]["sha256"]},
+                      fh, indent=1, sort_keys=True)
+            fh.write("\n")
+    summary = {k: (len(v) if isinstance(v, list) else v) for k, v in rep.items()
+               if k not in ("binding", "pairs", "diagnostics_counts", "explicit_partition_audit", "envelope_bytes_range")}
+    summary["envelope_bytes_range"] = rep["envelope_bytes_range"]
+    summary["binding_sha256"] = rep["binding"]["sha256"]
+    summary["ok"] = ok
+    print(json.dumps(summary, indent=1, sort_keys=True))
+    return 0 if ok else 1
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="pf1")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -120,8 +164,11 @@ def main(argv=None):
     f = sub.add_parser("fake-run")
     f.add_argument("--out", required=True)
     f.add_argument("--k", type=int, default=3)
+    g = sub.add_parser("integrate")
+    g.add_argument("--cases", required=True, help="directory holding the frozen RES-02 pf1-cases package")
+    g.add_argument("--out")
     args = ap.parse_args(argv)
-    return cmd_check(args) if args.cmd == "check" else cmd_fake_run(args)
+    return {"check": cmd_check, "fake-run": cmd_fake_run, "integrate": cmd_integrate}[args.cmd](args)
 
 
 if __name__ == "__main__":
